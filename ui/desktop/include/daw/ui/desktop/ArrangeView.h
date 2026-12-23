@@ -55,6 +55,8 @@ public:
     void duplicateSelection();
     /** Splits the selected clips the playhead is inside. */
     void splitSelection();
+    /** Crossfades the selected clips where they overlap others. */
+    void crossfadeSelection();
     void copySelection();
     void cutSelection();
     /** Pastes at the playhead, onto the selected clip's track if they fit there. */

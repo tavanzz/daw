@@ -279,10 +279,12 @@ void DiskStreamerCore::setPlan(std::initializer_list<const Arrangement*> arrange
         }
 
         for (const auto& track : arrangement->tracks)
-            for (const auto& segment : track.segments)
-                if (std::any_of(newPlan->sources.begin(), newPlan->sources.end(),
-                                [&](const auto& source) { return source.get() == segment.source; }))
-                    newPlan->segments.push_back(segment);
+            for (const auto* segments : {&track.segments, &track.underneath})
+                for (const auto& segment : *segments)
+                    if (std::any_of(newPlan->sources.begin(), newPlan->sources.end(), [&](const auto& source) {
+                            return source.get() == segment.source;
+                        }))
+                        newPlan->segments.push_back(segment);
     }
 
     const std::scoped_lock planning(planLock);

@@ -637,9 +637,9 @@ std::optional<TrackLanes::Hit> TrackLanes::clipAt(juce::Point<float> point) cons
         {
             // The handles and the tag come before the edges they sit on.
             const bool selected = state.selection.contains(clip.getId());
-            if (fadeHandle(bounds, clip, true).contains(point))
+            if (selected && fadeHandle(bounds, clip, true).contains(point))
                 hit.zone = Zone::fadeIn;
-            else if (fadeHandle(bounds, clip, false).contains(point))
+            else if (selected && fadeHandle(bounds, clip, false).contains(point))
                 hit.zone = Zone::fadeOut;
             else if ((selected || clip.getGain() != 1.0) && gainTag(bounds).contains(point))
                 hit.zone = Zone::gain;

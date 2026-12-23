@@ -359,6 +359,10 @@ public:
     /** An audio clip's gain and fades (see model::Clip); part of a gesture if one is on. */
     void setClipGain(model::ObjectId clipId, double gain);
     void setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::Ticks fadeOut);
+    /** Crossfades where the audio clips given overlap others of their track in part: the
+        one on top fades over the whole overlap. A clip inside another is left as it is.
+        One undo step; false if there is nothing to crossfade. */
+    bool crossfadeClips(const std::vector<model::ObjectId>& clipIds);
     /** Splits those of the clips that the position is inside: one undo step. Returns
         the new right-hand clips. */
     std::vector<model::ObjectId> splitClips(const std::vector<model::ObjectId>& clipIds,

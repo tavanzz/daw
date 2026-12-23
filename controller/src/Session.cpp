@@ -1058,6 +1058,73 @@ void Session::setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::T
         clip.setFadeOut(fadeOut, &undoManager);
 }
 
+bool Session::crossfadeClips(const std::vector<model::ObjectId>& clipIds)
+{
+    struct Change
+    {
+        model::ObjectId clipId = 0;
+        model::Ticks fadeIn = 0;
+        model::Ticks fadeOut = 0;
+    };
+    std::vector<Change> changes;
+    std::vector<model::ObjectId> changed;
+    const auto selected = [&clipIds](model::ObjectId id) {
+        return std::find(clipIds.begin(), clipIds.end(), id) != clipIds.end();
+    };
+
+    for (int t = 0; t < project.getNumTracks(); ++t)
+    {
+        const auto track = project.getTrack(t);
+        for (int above = 1; above < track.getNumClips(); ++above)
+        {
+            const auto top = track.getClip(above);
+            const auto topEnd = top.getEnd();
+            if (top.isMidi() || !topEnd)
+                continue;
+            Change change{top.getId(), top.getFadeIn(), top.getFadeOut()};
+            bool overlapping = false;
+            for (int below = 0; below < above; ++below)
+            {
+                const auto low = track.getClip(below);
+                const auto lowEnd = low.getEnd();
+                if (low.isMidi() || !lowEnd || (!selected(top.getId()) && !selected(low.getId())))
+                    continue;
+                // Only clips that overlap in part: one inside the other keeps its fades.
+                const auto topStart = top.getPosition();
+                const auto lowStart = low.getPosition();
+                if (lowStart < topStart && topStart < *lowEnd && *lowEnd < *topEnd)
+                {
+                    change.fadeIn = *lowEnd - topStart;
+                    overlapping = true;
+                }
+                if (topStart < lowStart && lowStart < *topEnd && *topEnd < *lowEnd)
+                {
+                    change.fadeOut = *topEnd - lowStart;
+                    overlapping = true;
+                }
+            }
+            if (overlapping)
+            {
+                changes.push_back(change);
+                changed.push_back(change.clipId);
+            }
+        }
+    }
+
+    if (changes.empty() || !startEdit("Crossfade", scopesOfClips(changed)))
+        return false;
+    for (const auto& change : changes)
+    {
+        const auto location = project.findClip(change.clipId);
+        auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
+        const auto length = clip.getLength().value_or(0);
+        const auto fadeIn = std::min(change.fadeIn, length);
+        clip.setFadeIn(fadeIn, &undoManager);
+        clip.setFadeOut(std::min(change.fadeOut, length - fadeIn), &undoManager);
+    }
+    return true;
+}
+
 std::vector<model::ObjectId> Session::splitClips(const std::vector<model::ObjectId>& clipIds,
                                                  model::Ticks position)
 {

@@ -116,8 +116,7 @@ void Arrangement::updateLayoutHash() noexcept
     for (auto& track : tracks)
     {
         std::uint64_t trackHash = 0xcbf29ce484222325ULL;
-        for (const auto& segment : track.segments)
-        {
+        const auto addSegment = [&trackHash](const ClipSegment& segment) {
             const auto source = reinterpret_cast<std::uintptr_t>(segment.source);
             trackHash = mix(trackHash, static_cast<std::uint64_t>(source));
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.start));
@@ -130,7 +129,14 @@ void Arrangement::updateLayoutHash() noexcept
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipFadeIn));
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipEnd));
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipFadeOut));
-        }
+            trackHash = mix(trackHash, static_cast<std::uint64_t>((segment.equalPowerIn ? 1 : 0)
+                                                                 | (segment.equalPowerOut ? 2 : 0)
+                                                                 | (segment.underFadesIn ? 4 : 0)));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.underStart));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.underLength));
+        };
+        std::for_each(track.segments.begin(), track.segments.end(), addSegment);
+        std::for_each(track.underneath.begin(), track.underneath.end(), addSegment);
 
         track.layoutHash = trackHash;
         hash = mix(hash, static_cast<std::uint64_t>(track.id));
@@ -169,34 +175,121 @@ bool isArrangementReady(const Arrangement& arrangement, juce::int64 position,
             if (segment->source != nullptr && !segment->source->isReady(sourceFrom, to - from))
                 return false;
         }
+
+        for (const auto& piece : track.underneath)
+        {
+            const auto from = std::max(piece.start, position);
+            const auto to = std::min(piece.end, end);
+            if (from < to && piece.source != nullptr
+                && !piece.source->isReady(piece.sourceStart + (from - piece.start), to - from))
+                return false;
+        }
     }
 
     return true;
 }
 
-std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int fadeLength)
+namespace
+{
+ClipSegment segmentOf(const ClipPlacement& clip, const Interval& part)
+{
+    return {clip.source.get(), part.start, part.end,
+            clip.sourceStart + (part.start - clip.start), 0, 0, clip.gain,
+            clip.fadeIn > 0 ? clip.start : 0, clip.fadeIn,
+            clip.fadeOut > 0 ? clip.end : 0, clip.fadeOut};
+}
+
+// Whether one of clips[0 .. below) with audio lies under the fade region. A clip's fade
+// there is a crossfade, the same for every piece of the clip.
+bool crosses(std::span<const ClipPlacement> clips, std::size_t below, Interval region)
+{
+    return std::any_of(clips.begin(), clips.begin() + static_cast<std::ptrdiff_t>(below),
+                       [region](const ClipPlacement& clip) {
+                           return clip.source != nullptr && clip.start < region.end
+                                  && clip.end > region.start;
+                       });
+}
+
+ClipSegment segmentOf(std::span<const ClipPlacement> clips, std::size_t index,
+                      const Interval& part, bool crossfading)
+{
+    const auto& clip = clips[index];
+    auto segment = segmentOf(clip, part);
+    if (crossfading)
+    {
+        segment.equalPowerIn = clip.fadeIn > 0
+                               && crosses(clips, index, {clip.start, clip.start + clip.fadeIn});
+        segment.equalPowerOut =
+            clip.fadeOut > 0 && crosses(clips, index, {clip.end - clip.fadeOut, clip.end});
+    }
+    return segment;
+}
+
+// What is heard of clips[0 .. below) in region, where nothing above (covered) is: the
+// pieces under one fade of a clip.
+std::vector<ClipSegment> piecesBelow(std::span<const ClipPlacement> clips, std::size_t below,
+                                     Interval region, std::vector<Interval> covered)
+{
+    std::vector<ClipSegment> pieces;
+    for (std::size_t i = below; i-- > 0;)
+    {
+        const auto& clip = clips[i];
+        const Interval overlap{std::max(region.start, clip.start), std::min(region.end, clip.end)};
+        if (overlap.end <= overlap.start)
+            continue;
+        for (const auto& part : uncovered(overlap.start, overlap.end, covered))
+            if (clip.source != nullptr)
+                pieces.push_back(segmentOf(clips, i, part, true));
+        cover(covered, overlap.start, overlap.end);
+    }
+    return pieces;
+}
+
+// Whether next plays the audio that first stops at.
+bool goesOn(const ClipSegment& first, const ClipSegment& next) noexcept
+{
+    return first.source == next.source && first.end == next.start && first.gain == next.gain
+           && first.sourceStart + (first.end - first.start) == next.sourceStart;
+}
+} // namespace
+
+std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int fadeLength,
+                                      std::vector<ClipSegment>* underneath)
 {
     std::vector<ClipSegment> segments;
+    std::vector<ClipSegment> under;
     std::vector<Interval> covered;
 
     // From the top down: each clip is heard where nothing above it is.
-    for (auto clip = clips.rbegin(); clip != clips.rend(); ++clip)
+    for (auto index = clips.size(); index-- > 0;)
     {
-        if (clip->end <= clip->start)
+        const auto& clip = clips[index];
+        if (clip.end <= clip.start)
             continue;
 
-        for (const auto& part : uncovered(clip->start, clip->end, covered))
-        {
-            if (clip->source == nullptr)
-                continue;
+        // Its own fades over clips below let them through, fading the other way.
+        if (underneath != nullptr && clip.source != nullptr)
+            for (const bool atStart : {true, false})
+            {
+                const auto length = atStart ? clip.fadeIn : clip.fadeOut;
+                if (length <= 0)
+                    continue;
+                const Interval region = atStart ? Interval{clip.start, clip.start + length}
+                                                : Interval{clip.end - length, clip.end};
+                for (auto piece : piecesBelow(clips, index, region, covered))
+                {
+                    piece.underStart = atStart ? clip.start : clip.end;
+                    piece.underLength = length;
+                    piece.underFadesIn = !atStart;
+                    under.push_back(piece);
+                }
+            }
 
-            segments.push_back({clip->source.get(), part.start, part.end,
-                                clip->sourceStart + (part.start - clip->start), 0, 0, clip->gain,
-                                clip->fadeIn > 0 ? clip->start : 0, clip->fadeIn,
-                                clip->fadeOut > 0 ? clip->end : 0, clip->fadeOut});
-        }
+        if (clip.source != nullptr)
+            for (const auto& part : uncovered(clip.start, clip.end, covered))
+                segments.push_back(segmentOf(clips, index, part, underneath != nullptr));
 
-        cover(covered, clip->start, clip->end);
+        cover(covered, clip.start, clip.end);
     }
 
     std::sort(segments.begin(), segments.end(),
@@ -209,13 +302,12 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
         if (!joined.empty())
         {
             auto& last = joined.back();
-            if (last.source == segment.source && last.end == segment.start
-                && last.sourceStart + (last.end - last.start) == segment.sourceStart
-                && last.gain == segment.gain && last.clipFadeOut == 0 && segment.clipFadeIn == 0)
+            if (goesOn(last, segment) && last.clipFadeOut == 0 && segment.clipFadeIn == 0)
             {
                 last.end = segment.end;
                 last.clipEnd = segment.clipEnd;
                 last.clipFadeOut = segment.clipFadeOut;
+                last.equalPowerOut = segment.equalPowerOut;
                 continue;
             }
         }
@@ -237,7 +329,35 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
         segment.fadeOutLength = cutEnd && !(segment.clipFadeOut > 0 && segment.clipEnd == segment.end)
                                     ? fade
                                     : 0;
+        // Where it goes on underneath a fade above, there is nothing to soften.
+        for (const auto& piece : under)
+        {
+            if (goesOn(segment, piece))
+                segment.fadeOutLength = 0;
+            if (goesOn(piece, segment))
+                segment.fadeInLength = 0;
+        }
     }
+
+    for (auto& piece : under)
+    {
+        const juce::int64 length = piece.end - piece.start;
+        const auto fade = static_cast<int>(std::min<juce::int64>(fadeLength, length / 2));
+        // At the far end of the fade above the piece is silent already.
+        const bool startsSilent = piece.underFadesIn && piece.start == piece.underStart - piece.underLength;
+        const bool endsSilent = !piece.underFadesIn && piece.end == piece.underStart + piece.underLength;
+        const auto continued = [&](bool atStart) {
+            return std::any_of(joined.begin(), joined.end(), [&](const ClipSegment& segment) {
+                return atStart ? goesOn(segment, piece) : goesOn(piece, segment);
+            });
+        };
+        if (piece.sourceStart > 0 && !startsSilent && !continued(true))
+            piece.fadeInLength = fade;
+        if (piece.sourceStart + length < piece.source->getLength() && !endsSilent && !continued(false))
+            piece.fadeOutLength = fade;
+    }
+    if (underneath != nullptr)
+        *underneath = std::move(under);
     return joined;
 }
 

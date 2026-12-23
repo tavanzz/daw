@@ -1079,7 +1079,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                        toggleIncludePreReleases, toggleCrashReports, showPrivacy, coopHost, coopJoin,
                        coopShowSession, coopCopyInvite, coopPlayForEveryone, coopStopForEveryone,
                        coopToggleFollow, coopLeave, coopClose, splitClips,
-                       cutSelection, copySelection, pasteClipboard});
+                       cutSelection, copySelection, pasteClipboard, crossfadeClips});
 
     const auto numThemes = static_cast<int>(themes.getLibrary().getThemes().size());
     for (int index = 0; index < std::min(numThemes, lastTheme - firstTheme + 1); ++index)
@@ -1249,6 +1249,11 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case splitClips:
         result.setInfo("Split at Playhead", "Splits the selected clips where the playhead is", "Edit", 0);
         result.addDefaultKeypress('s', 0);
+        result.setActive(arrangeView.hasSelection());
+        break;
+    case crossfadeClips:
+        result.setInfo("Crossfade", "Crossfades the selected clips where they overlap", "Edit", 0);
+        result.addDefaultKeypress('f', command | juce::ModifierKeys::altModifier);
         result.setActive(arrangeView.hasSelection());
         break;
     case cutSelection:
@@ -1422,6 +1427,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case duplicate:
     case deleteSelection:
     case splitClips:
+    case crossfadeClips:
     case cutSelection:
     case pasteClipboard:
         if (recording)
@@ -1477,6 +1483,9 @@ bool MainComponent::perform(const InvocationInfo& info)
         break;
     case splitClips:
         arrangeView.splitSelection();
+        break;
+    case crossfadeClips:
+        arrangeView.crossfadeSelection();
         break;
     case cutSelection:
         if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))

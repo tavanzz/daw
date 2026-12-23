@@ -159,6 +159,12 @@ void ArrangeView::splitSelection()
     trackArea->lanes.contentChanged();
 }
 
+void ArrangeView::crossfadeSelection()
+{
+    state.session.crossfadeClips({state.selection.begin(), state.selection.end()});
+    trackArea->lanes.contentChanged();
+}
+
 void ArrangeView::copySelection()
 {
     state.session.copyClips({state.selection.begin(), state.selection.end()});

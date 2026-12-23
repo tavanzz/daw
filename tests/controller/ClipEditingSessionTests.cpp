@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <vector>
 
 using daw::controller::Session;
@@ -51,7 +52,7 @@ struct Fixture
         run(8);
         session.play();
         std::vector<float> left;
-        for (int i = 0; i < 100; ++i)
+        for (int i = 0; i < 160; ++i) // past the end of a 1.5 s project
         {
             session.update();
             engine.process(block);
@@ -228,4 +229,76 @@ TEST_CASE("Clip gain and fades are saved, and a version 6 project has neither",
     clip = session.getProject().getTrack(0).getClip(0);
     CHECK(clip.getGain() == 1.0);
     CHECK(clip.getFadeIn() == 0);
+}
+
+TEST_CASE("Overlapping clips crossfade at constant power", "[controller][editing]")
+{
+    TemporaryDirectory directory;
+    const auto file = directory.file("flat.wav");
+    juce::AudioBuffer<float> samples(2, 48000);
+    for (int channel = 0; channel < 2; ++channel)
+        juce::FloatVectorOperations::fill(samples.getWritePointer(channel), 0.25f, 48000);
+    REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate, 32, true));
+    const auto second = directory.file("flat2.wav");
+    REQUIRE(file.copyFileTo(second));
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({file}, 0);
+    const auto track = session.getProject().getTrack(0).getId();
+    const auto top = session.importAudio({second}, ticksPerSecond / 2, track);
+    REQUIRE(session.waitForLoads(30000));
+    REQUIRE(session.crossfadeClips(top));
+    CHECK(session.getProject().getTrack(0).getClip(1).getFadeIn() == ticksPerSecond / 2);
+    session.update();
+    const auto heard = fixture.playFromStart();
+
+    // Before the overlap and after it, one clip alone; halfway, both at -3 dB.
+    CHECK(heard[20000] == 0.25f);
+    CHECK(std::abs(heard[23999] - 0.25f) < 1.0e-4f);
+    CHECK(std::abs(heard[36000] - 0.25f * 1.41421356f) < 1.0e-4f);
+    CHECK(heard[60000] == 0.25f);
+    // No dip where the lower clip goes under the upper one.
+    for (std::size_t i = 23000; i < 25000; ++i)
+        REQUIRE(heard[i] > 0.249f);
+    // And none at the far end.
+    for (std::size_t i = 47000; i < 49000; ++i)
+        REQUIRE(heard[i] > 0.249f);
+
+    CHECK(session.undo());
+    CHECK(session.getProject().getTrack(0).getClip(1).getFadeIn() == 0);
+    CHECK_FALSE(session.crossfadeClips({}));
+}
+
+TEST_CASE("A clip wholly under another is heard through its fades, streamed from disk",
+          "[controller][editing]")
+{
+    TemporaryDirectory directory;
+    const auto write = [&directory](const juce::String& name, float value) {
+        const auto file = directory.file(name);
+        juce::AudioBuffer<float> samples(2, 48000);
+        for (int channel = 0; channel < 2; ++channel)
+            juce::FloatVectorOperations::fill(samples.getWritePointer(channel), value, 48000);
+        REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate,
+                                          32, true));
+        return file;
+    };
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({write("low.wav", 0.125f)}, 0);
+    const auto track = session.getProject().getTrack(0).getId();
+    const auto top = session.importAudio({write("top.wav", 0.5f)}, 0, track);
+    REQUIRE(session.waitForLoads(30000));
+
+    // Inside one another: the command leaves them alone.
+    CHECK_FALSE(session.crossfadeClips(top));
+
+    // The top clip covers the other completely; its fade in lets it through.
+    session.setClipFades(top[0], ticksPerSecond / 2, 0);
+    session.update();
+    const auto heard = fixture.playFromStart();
+    CHECK(std::abs(heard[12000] - (0.125f + 0.5f) * 0.70710678f) < 1.0e-3f);
+    CHECK(heard[36000] == 0.5f);
+    CHECK(session.takeDropouts() == 0);
 }

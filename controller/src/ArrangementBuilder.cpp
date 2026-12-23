@@ -519,7 +519,8 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
             arrangement->length = std::max(arrangement->length, start + length);
         }
 
-        arrangementTrack.segments = engine::flattenClips(placements, fadeLength);
+        arrangementTrack.segments =
+            engine::flattenClips(placements, fadeLength, &arrangementTrack.underneath);
         arrangement->tracks.push_back(std::move(arrangementTrack));
     }
 

@@ -73,6 +73,13 @@ std::shared_ptr<const MemoryAudioSource> makeNoise(int channels, int length, int
     return makeSource(samples);
 }
 
+float sampleOf(const MemoryAudioSource& source, juce::int64 position)
+{
+    float value = 0.0f;
+    source.read(0, position, &value, 1);
+    return value;
+}
+
 // A track that plays one whole source from position start.
 ArrangementTrack trackWith(juce::int64 id, const std::shared_ptr<const MemoryAudioSource>& source,
                            juce::int64 start, float left = 1.0f, float right = 1.0f)
@@ -514,6 +521,66 @@ TEST_CASE("The mix does not depend on how it is cut into blocks", "[engine][mixe
         CHECK(rendered.heapOperations == 0);
         CHECK(bitIdentical(rendered.output, reference.output));
     }
+}
+
+TEST_CASE("A short clip fading over a long one crossfades at both ends, for any blocks",
+          "[engine][mixer][flatten]")
+{
+    auto below = makeNoise(2, 20000, 20);
+    auto above = makeNoise(2, 8000, 21);
+    const std::vector<ClipPlacement> clips{{below, 0, 20000, 0},
+                                           {above, 5000, 13000, 0, 1.0f, 3000, 2000}};
+    ArrangementTrack track;
+    track.id = 1;
+    track.segments = daw::engine::flattenClips(clips, 240, &track.underneath);
+    REQUIRE(track.underneath.size() == 2);
+    const auto arrangement = arrangementOf({track}, {below, above});
+
+    const auto reference = renderFresh(arrangement, 0, 20000, {4096});
+    CHECK(reference.heapOperations == 0);
+    for (const auto& sizes : std::vector<std::vector<int>>{{1}, {37}, {512}, {13, 4096, 99}})
+    {
+        const auto rendered = renderFresh(arrangement, 0, 20000, sizes);
+        CHECK(rendered.heapOperations == 0);
+        CHECK(bitIdentical(rendered.output, reference.output));
+    }
+
+    // Halfway through each fade, both at sin = cos = sqrt(1/2).
+    const float half = std::sqrt(0.5f);
+    for (const int n : {6500, 12000})
+    {
+        const float expected = half * sampleOf(*below, n) + half * sampleOf(*above, n - 5000);
+        const float cosine = std::abs(reference.output.getSample(0, n) - expected);
+        CHECK(cosine < 2.0e-3f);
+    }
+    CHECK(reference.output.getSample(0, 2000) == sampleOf(*below, 2000));
+    CHECK(reference.output.getSample(0, 9000) == sampleOf(*above, 4000));
+    CHECK(reference.output.getSample(0, 16000) == sampleOf(*below, 16000));
+}
+
+TEST_CASE("A clip that crossfades and is faded over in turn has no step",
+          "[engine][mixer][flatten]")
+{
+    auto c = makeConstant(1, 30000, 0.1f);
+    auto b = makeConstant(1, 30000, 0.2f);
+    auto a = makeConstant(1, 30000, 0.3f);
+    // A's fade starts in the middle of B's fade over C.
+    const std::vector<ClipPlacement> clips{{c, 0, 10000, 0},
+                                           {b, 5000, 15000, 0, 1.0f, 5000, 0},
+                                           {a, 8000, 20000, 0, 1.0f, 4000, 0}};
+    ArrangementTrack track;
+    track.id = 1;
+    track.segments = daw::engine::flattenClips(clips, 240, &track.underneath);
+    const auto arrangement = arrangementOf({track}, {a, b, c});
+    const auto output = renderFresh(arrangement, 0, 16000, {512}).output;
+
+    // Where A comes in, B goes on as far into its fade as it was. C, under them both by
+    // then, has faded out in the 5 ms before.
+    const float bGain = std::sin(0.6f * juce::MathConstants<float>::halfPi);
+    CHECK(std::abs(output.getSample(0, 7999) - 0.2f * bGain) < 2.0e-3f);
+    CHECK(std::abs(output.getSample(0, 8000) - 0.2f * bGain) < 2.0e-3f);
+    for (int n = 7760; n < 8500; ++n)
+        REQUIRE(std::abs(output.getSample(0, n) - output.getSample(0, n - 1)) < 2.0e-3f);
 }
 
 TEST_CASE("Track meters measure each track after its fader", "[engine][mixer]")

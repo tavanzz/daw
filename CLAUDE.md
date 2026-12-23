@@ -1388,6 +1388,13 @@ Modules with one-way dependencies:
   fade handles at its top corners and its gain tag (dB) at the bottom left, both dragged
   (one gesture each, a double-click on the tag is 0 dB); the waveform is scaled by both.
 
+- Crossfades (Phase 10): a clip's own fade over another clip of its track is a crossfade,
+  an exception to "the clip on top hides what it covers": `flattenClips()` makes it
+  constant power (sine) and puts what lies below it, fading the other way (cosine), in
+  `ArrangementTrack::underneath`, which the mixer adds to the segments and the streaming
+  plan covers. A neutral clip still hides what it covers. `Session::crossfadeClips()`
+  (Alt+Cmd+F) sets the fades of clips that overlap in part.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2537,7 +2544,7 @@ reverse, consolidate, loop recording.
 - [x] 4. Cut, copy and paste clips and notes
 - [x] 5. Clip gain and fades: project format 7, network protocol 2, engine
 - [x] 6. Clip gain and fades in the desktop UI
-- [ ] 7. Crossfades between overlapping clips
+- [x] 7. Crossfades between overlapping clips
 - [ ] 8. MP3 and FLAC import
 - [ ] 9. FLAC export
 - [ ] 10. Stem export
