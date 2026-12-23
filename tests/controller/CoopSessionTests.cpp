@@ -453,6 +453,17 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     CHECK_FALSE(guest.session.getProject().getTrack(0).isArmed());
 
     REQUIRE(host.session.record().wasOk());
+    // The engine first waits, in simulated time, for the audio at the start, which loads in
+    // real time: a stop before it has started would record nothing.
+    for (int wait = 0; wait < 5000
+                       && host.session.getEngine().getRecordingStatus().state
+                              != engine::RecordingState::recording;
+         ++wait)
+    {
+        shared.world.run(0.01);
+        juce::Thread::sleep(1);
+    }
+    REQUIRE(host.session.getEngine().getRecordingStatus().state == engine::RecordingState::recording);
     shared.world.run(0.5);
 
     // While it records, its track is the host's, and the tempo stays.
@@ -494,6 +505,38 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     CHECK(takes == host.session.getProject().getTrack(0).getClip(1).getTakes());
     CHECK(guest.session.getProject().getTempoMap().getTempo() == 120.0);
     CHECK(host.heapOperations == 0);
+}
+
+TEST_CASE("A co-op recording stopped during the count-in leaves no file and no warning", "[controller][coop]")
+{
+    Shared shared({true, false});
+    auto& host = shared.host;
+    const auto track = firstTrack(host.session);
+    REQUIRE(host.session.setTrackArmed(track, true));
+    host.session.setCountInEnabled(true); // personal; one bar: 2 s, so it starts at once
+    shared.world.run(0.2);
+    const auto ownFiles = [&]
+    {
+        return shared.hostFolder.file("Copy/Audio/1").getNumberOfChildFiles(juce::File::findFiles);
+    };
+    const int before = ownFiles();
+
+    REQUIRE(host.session.record().wasOk());
+    shared.world.run(0.5);
+    host.session.stop();
+    for (int wait = 0; wait < 5000 && host.session.isRecording(); ++wait)
+    {
+        shared.world.run(0.01);
+        juce::Thread::sleep(1);
+    }
+    shared.world.settle();
+
+    REQUIRE_FALSE(host.session.isRecording());
+    CHECK(host.session.getProject().getTrack(0).getNumClips() == 1);
+    CHECK_FALSE(host.session.hasEditsWaitingForFiles());
+    CHECK(ownFiles() == before);
+    CHECK(host.coop->takeNotices().joinIntoString(" ") == "");
+    CHECK(host.session.takeRecordingProblem() == "");
 }
 
 TEST_CASE("Presence reaches the others with the playhead", "[controller][coop]")

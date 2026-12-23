@@ -46,6 +46,24 @@ struct Studio
         return heapOperations;
     }
 
+    /** After record(): runs until numSamples have been captured. The engine may first wait
+        for the audio at the start, which loads in real time, so the samples run do not say
+        how many were recorded. */
+    bool capture(juce::int64 numSamples)
+    {
+        const auto status = [this] { return session.getEngine().getRecordingStatus(); };
+        for (int i = 0; i < 20000 && status().state != daw::engine::RecordingState::recording; ++i)
+        {
+            run(blockSize);
+            juce::Thread::sleep(1);
+        }
+        if (status().state != daw::engine::RecordingState::recording
+            || status().samplesCaptured > numSamples)
+            return false;
+        run(numSamples - status().samplesCaptured);
+        return status().samplesCaptured == numSamples;
+    }
+
     /** Runs until the recording's clips are in the project. */
     bool finishRecording()
     {
@@ -766,7 +784,7 @@ TEST_CASE("A looped recording stopped in its first pass is an ordinary clip; one
     REQUIRE(session.saveProject(studio.projectFile()).wasOk());
 
     REQUIRE(session.record().wasOk());
-    studio.run(24000);
+    REQUIRE(studio.capture(24000));
     session.stop();
     REQUIRE(studio.finishRecording());
     auto clip = onlyClip(session, track);
@@ -776,7 +794,7 @@ TEST_CASE("A looped recording stopped in its first pass is an ordinary clip; one
     REQUIRE(session.undo());
 
     REQUIRE(session.record().wasOk());
-    studio.run(120000);
+    REQUIRE(studio.capture(120000));
     session.stop();
     REQUIRE(studio.finishRecording());
     const auto original = onlyClip(session, track);
