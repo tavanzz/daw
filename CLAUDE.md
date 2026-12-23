@@ -1632,8 +1632,8 @@ probes it over TLS with the host link it made.
   `cmake/patches/README.md` in the same commit. Delete a patch the new version makes
   useless; otherwise make it again if it no longer applies (the configure says so), and
   check again what it is for (the JUCE patch: no microphone request at launch).
-- Don't implement later phases (comping between takes, CLAP, plugin sandboxing,
-  sidechain, MPE, MIDI clock, mobile, editing one track together in co-op,
+- Don't implement later phases (comping between takes, nested groups, CLAP, plugin sandboxing,
+  MPE, MIDI clock, mobile, editing one track together in co-op,
   playing live together) beyond keeping the architecture ready for them.
 
 ## Status
@@ -2683,4 +2683,37 @@ Phase 12 decisions:
 - Stopped during the first pass: an ordinary clip. Otherwise the last complete pass is
   chosen and a partial last pass is kept as a take too.
 - The range does not follow edits of the loop made while recording (by anyone).
+
+Phase 13 (in progress): mixer groups and sidechain. A bus can be a group: tracks go into it
+instead of the master, and it has mute and solo. The built-in compressor, then plugins, can
+be keyed by another track. Out of scope: groups inside groups, buses sending to buses or to
+groups, a bus as a sidechain source.
+
+- [ ] 0. Plan (this list) and draft pull request
+- [ ] 1. Model: bus kind, a track's output, group solo, an effect's sidechain source;
+      project format 9, network protocol 4
+- [ ] 2. Groups in the arrangement and the mixer
+- [ ] 3. Audibility (one rule for mute and solo) and stems
+- [ ] 4. Sidechain in the engine for the compressor, latency aligned
+- [ ] 5. Session and co-op: editing, cycles, removal, recording, presets
+- [ ] 6. Desktop UI: group strips, output and sidechain menus
+- [ ] 7. Sidechain for plugins
+- [ ] 8. UI tests in every theme, documents, listening tests, version 0.13.0
+
+Phase 13 decisions:
+
+- A group is a bus of kind "group"; an aux bus stays as it is. A track's output is the
+  master or a group (never an aux bus); sends go only to aux buses, from tracks only.
+  Nothing nests. A grouped track's post-fader sound goes to its group and not to the mix.
+- A track is heard when it is not muted, its group is not muted, and no track or group is
+  soloed, or it or its group is. A track that is not heard sends nothing. Group solo is
+  personal, like track solo.
+- A group's stem stands for its members' stems, so that the stems still add up to the mix.
+- Sidechain: the key is a track, tapped after its inserts and before its fader. Muting it
+  silences the key; soloing something else does not. It is rendered even when it is not
+  heard. Delay compensation lines the key up with the audio at the compressor's slot,
+  delaying whichever is early. A choice that would make a cycle is refused (and, when two
+  participants make one at once, broken the same way by every copy).
+- Not while recording: changing an output or a sidechain (it can change latency).
+- Presets leave the sidechain source out; loading one keeps the current source.
 
