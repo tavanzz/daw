@@ -326,3 +326,44 @@ TEST_CASE("The transport bar's controls fit the narrowest window in every theme"
         }
     }
 }
+
+TEST_CASE("MIDI assignments are learnt in the panel and move the controls", "[ui][midi][learn]")
+{
+    test::TemporaryDirectory directory;
+    Studio studio(directory);
+    Desktop desktop(studio.session);
+    desktop.view.setSize(daw::ui::desktop::MainWindow::minimumWidth, 700);
+
+    auto& control = desktop.view.getMidiControl();
+    daw::ui::desktop::MidiAssignmentsPanel panel(control);
+    panel.getLearnToggle().setToggleState(true, juce::dontSendNotification);
+    panel.getLearnToggle().onClick();
+    REQUIRE(control.isLearning());
+
+    const auto track = studio.session.getProject().getTrack(1).getId();
+    REQUIRE(studio.session.canMoveControl(daw::controller::ChainOwner::track(track),
+                                          daw::model::AutomationTarget::volume()));
+    studio.session.setTrackVolume(track, 0.5);
+    panel.refresh();
+    desktop.view.handleControlChange({0, 7, 30});
+    control.chooseTransport(daw::controller::TransportAction::loop);
+    desktop.view.handleControlChange({0, 20, 0});
+    panel.refresh();
+    CHECK(panel.getNumRows() == 2);
+
+    panel.getLearnToggle().setToggleState(false, juce::dontSendNotification);
+    panel.getLearnToggle().onClick();
+    const bool looping = studio.session.getProject().isLoopEnabled();
+    desktop.view.handleControlChange({0, 20, 127});
+    CHECK(studio.session.getProject().isLoopEnabled() != looping);
+    desktop.view.handleControlChange({0, 7, 0});
+    desktop.view.handleControlChange({0, 7, 127});
+    CHECK(studio.session.getProject().getTrack(1).getVolume() > 1.0);
+
+    for (int index = 0; index < 3; ++index)
+    {
+        REQUIRE(desktop.invoke(MainComponent::firstTheme + index));
+        panel.sendLookAndFeelChange();
+        writeSnapshot(panel, "midi-assignments-" + juce::String(desktop.themes.getTheme().id));
+    }
+}

@@ -24,6 +24,7 @@ add_library(daw_ui_desktop STATIC
     src/Logo.cpp
     src/MainComponent.cpp
     src/MainWindow.cpp
+    src/MidiAssignmentsPanel.cpp
     src/MixerView.cpp
     src/PanelWindow.cpp
     src/PianoRoll.cpp

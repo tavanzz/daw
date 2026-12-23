@@ -25,6 +25,7 @@ constexpr const char* crashReportsKey = "crashReports";
 constexpr const char* updatesKey = "updates";
 // Added in version 1 without a migration: a new key, which older versions keep.
 constexpr const char* coopKey = "coop";
+constexpr const char* midiAssignmentsKey = "midiAssignments";
 
 // Version 0 kept one key per device pair and rate: "latencyOffset <type>|<in>|<out>|<rate>".
 constexpr const char* oldLatencyOffsetPrefix = "latencyOffset ";
@@ -299,6 +300,16 @@ void UserSettings::setUpdatePreferences(const UpdatePreferences& preferences)
     json->setProperty("channel", preferences.channel == UpdateChannel::preRelease ? "preRelease" : "stable");
     json->setProperty("skippedVersion", preferences.skippedVersion);
     properties->setValue(updatesKey, toJson(json));
+}
+
+juce::var UserSettings::getMidiAssignments() const
+{
+    return juce::JSON::parse(properties->getValue(midiAssignmentsKey));
+}
+
+void UserSettings::setMidiAssignments(const juce::var& json)
+{
+    properties->setValue(midiAssignmentsKey, juce::JSON::toString(json, true));
 }
 
 CoopPreferences UserSettings::getCoopPreferences() const
