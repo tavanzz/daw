@@ -115,7 +115,17 @@ public:
     /** withPlugins false: the project's plugins stay placeholders until allowed
         (allowPlugin(), allowAllPlugins()), for a plugin that crashes the app. */
     juce::Result openProject(const juce::File& file, bool withPlugins = true);
+    /** Keeps what the file held as a backup first (see keepBackup()), except for a
+        co-op copy, which saves itself often. */
     juce::Result saveProject(const juce::File& file);
+    /** The project as a recovery copy holds it: with what each plugin holds now,
+        without changing the open project. */
+    [[nodiscard]] juce::String makeRecoveryText() const;
+    /** Opens a recovery copy of originalFile (empty: never saved) as unsaved
+        changes to it. */
+    juce::Result openRecovered(const juce::String& text, const juce::File& originalFile,
+                               bool withPlugins = true);
+    [[nodiscard]] bool isCollaborating() const noexcept { return collaboration != nullptr; }
     [[nodiscard]] juce::File getProjectFile() const { return projectFile; }
     [[nodiscard]] bool hasUnsavedChanges() const noexcept { return unsavedChanges; }
 
@@ -573,6 +583,8 @@ private:
     void replaceProject(model::Project newProject);
     void addRecording(const RecordingOutcome& outcome);
     void copyRecordingsTo(const juce::File& newProjectDirectory);
+    /** The journal's recordings that exist and that no clip uses, to be offered. */
+    void offerJournalRecordings();
     void writeJournal();
     void leaveProject();
     void requestAllSources();

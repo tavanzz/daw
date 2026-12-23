@@ -1,5 +1,7 @@
 #include "daw/controller/Session.h"
 
+#include "daw/controller/ProjectSafety.h"
+
 #include "daw/controller/ArrangementBuilder.h"
 #include "daw/controller/AutomationEditing.h"
 #include "daw/controller/MidiFiles.h"
@@ -171,29 +173,63 @@ void Session::newProject()
 
 juce::Result Session::openProject(const juce::File& file, bool withPlugins)
 {
-    auto loaded = model::loadProject(file);
+    // A backup is read as if it were in the project's own folder, and opens as a new,
+    // unsaved project: Save asks where.
+    const bool backup = isBackup(file);
+    auto loaded = backup ? model::fromJson(file.loadFileAsString(),
+                                           file.getParentDirectory().getParentDirectory())
+                         : model::loadProject(file);
     if (!loaded.succeeded())
-        return juce::Result::fail(loaded.error);
+        return juce::Result::fail(backup ? "Could not open \"" + file.getFileName() + "\": " + loaded.error
+                                         : loaded.error);
     if (pluginInstances != nullptr)
         pluginInstances->holdBackAll(!withPlugins);
 
     leaveProject();
     replaceProject(std::move(*loaded.project));
+    if (backup)
+    {
+        projectFile = juce::File();
+        unsavedChanges = true;
+        return juce::Result::ok();
+    }
     projectFile = file;
+    offerJournalRecordings();
+    return juce::Result::ok();
+}
 
+juce::Result Session::openRecovered(const juce::String& text, const juce::File& originalFile,
+                                    bool withPlugins)
+{
+    auto loaded = model::fromJson(text, originalFile.getParentDirectory());
+    if (!loaded.succeeded())
+        return juce::Result::fail("Could not recover the project: " + loaded.error);
+    if (pluginInstances != nullptr)
+        pluginInstances->holdBackAll(!withPlugins);
+
+    leaveProject();
+    replaceProject(std::move(*loaded.project));
+    projectFile = originalFile;
+    unsavedChanges = true;
+    if (projectFile != juce::File())
+        offerJournalRecordings();
+    return juce::Result::ok();
+}
+
+void Session::offerJournalRecordings()
+{
     // Recordings in the journal whose files exist and that no clip uses.
     std::set<juce::String> used;
     for (int t = 0; t < project.getNumTracks(); ++t)
         for (int c = 0; c < project.getTrack(t).getNumClips(); ++c)
             used.insert(project.getTrack(t).getClip(c).getAudioFile().getFullPathName());
 
-    for (const auto& entry : RecordingJournal::read(file.getParentDirectory()))
+    for (const auto& entry : RecordingJournal::read(projectFile.getParentDirectory()))
         if (entry.file.existsAsFile() && !used.contains(entry.file.getFullPathName()))
             recoverable.push_back(entry);
 
     journal = recoverable;
     writeJournal();
-    return juce::Result::ok();
 }
 
 void Session::leaveProject()
@@ -274,6 +310,9 @@ juce::Result Session::saveProject(const juce::File& file)
     if (projectFile != juce::File() &&
         target.getParentDirectory() != projectFile.getParentDirectory())
         copyRecordingsTo(target.getParentDirectory());
+
+    if (collaboration == nullptr && !keepBackup(target))
+        juce::Logger::writeToLog("Could not keep a backup of " + target.getFileName() + ".");
 
     const auto result = model::saveProject(project, target);
 
@@ -2327,6 +2366,27 @@ void Session::keepPluginStates(const model::EffectList& effects)
 {
     for (int i = 0; i < effects.getNumEffects(); ++i)
         keepPluginState(effects.getEffect(i));
+}
+
+juce::String Session::makeRecoveryText() const
+{
+    model::Project copy(project.getState().createCopy());
+    if (pluginInstances != nullptr)
+    {
+        const auto find = [](auto&& self, juce::ValueTree tree, model::ObjectId wanted) -> juce::ValueTree {
+            static const juce::Identifier effectType("Effect");
+            if (tree.hasType(effectType) && model::Effect(tree).getId() == wanted)
+                return tree;
+            for (auto child : tree)
+                if (auto found = self(self, child, wanted); found.isValid())
+                    return found;
+            return {};
+        };
+        for (const auto& [effectId, plugin] : pluginInstances->getPlugins())
+            if (auto effect = find(find, copy.getState(), effectId); effect.isValid())
+                model::Effect(effect).setExtraState(plugin->getExtraState());
+    }
+    return model::toJson(copy, projectFile.getParentDirectory());
 }
 
 void Session::storePluginStates()

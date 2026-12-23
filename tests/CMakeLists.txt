@@ -35,6 +35,7 @@ add_executable(daw_tests
     controller/PluginCatalogueTests.cpp
     controller/PluginLoadsTests.cpp
     controller/PluginScannerTests.cpp
+    controller/ProjectSafetyTests.cpp
     controller/PluginSessionTests.cpp
     controller/MetronomeTests.cpp
     controller/RecordingTests.cpp

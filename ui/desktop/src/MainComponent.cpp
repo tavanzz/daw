@@ -1,5 +1,7 @@
 #include "daw/ui/desktop/MainComponent.h"
 
+#include "daw/controller/ProjectSafety.h"
+
 #include "daw/model/FormatVersion.h"
 #include "daw/model/ProjectFile.h"
 #include "daw/services/BuildInfo.h"
@@ -814,6 +816,67 @@ void MainComponent::showPluginBrowser(bool shouldShow)
         pluginBrowser.refresh();
     resized();
     commandManager.commandStatusChanged();
+}
+
+void MainComponent::offerProjectRecovery(controller::ProjectRecovery& recovery, bool withPlugins,
+                                         std::function<void()> declined)
+{
+    const auto copies = recovery.findAbandoned();
+    if (copies.empty())
+    {
+        if (declined)
+            declined();
+        return;
+    }
+
+    const auto copy = copies.front();
+    const auto name = copy.projectFile == juce::File()
+                          ? juce::String("A project never saved")
+                          : "\"" + copy.projectFile.getFileName() + "\"";
+    const auto options =
+        juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+            .withTitle("Recover unsaved work?")
+            .withMessage(name + " had changes that were not saved when the app quit unexpectedly "
+                                "(copy of " +
+                         copy.savedAt.formatted("%d %B, %H:%M") +
+                         "). Recovering does not touch the saved file until you save.")
+            .withButton("Recover")
+            .withButton("Delete")
+            .withButton("Not Now")
+            .withAssociatedComponent(this);
+
+    showAlert(options, [safe = juce::Component::SafePointer<MainComponent>(this), &recovery, copy,
+                        withPlugins, declined](int button) {
+        if (safe == nullptr)
+            return;
+        auto& self = *safe;
+        if (button == 1)
+        {
+            controller::ProjectRecovery::remove(copy);
+            self.offerProjectRecovery(recovery, withPlugins, declined);
+        }
+        else if (button == 0)
+        {
+            self.effectEditors.closeAll();
+            const auto result = self.session.openRecovered(copy.project, copy.projectFile, withPlugins);
+            if (result.failed())
+            {
+                self.showError("Could not recover the project", result.getErrorMessage());
+                return;
+            }
+            // The abandoned copy goes once this run has its own.
+            if (recovery.writeNow(self.session))
+                controller::ProjectRecovery::remove(copy);
+            self.arrangeView.zoomToFit();
+            self.offerRecovery();
+            self.unavailableCheck = 3;
+        }
+        else if (declined)
+        {
+            declined();
+        }
+    });
 }
 
 void MainComponent::offerRecovery()

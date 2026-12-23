@@ -1358,6 +1358,16 @@ Modules with one-way dependencies:
   until they answer, file loads block in `open()`. Test from a session with audio
   copied outside those folders.
 
+- Work kept safe (Phase 10), `controller/ProjectSafety`: `saveProject()` first copies
+  what the file held into `Backups/<name> <date>.micin` next to it (the last 10; not for
+  co-op copies, which save every 30 s). A backup opens as a new, unsaved project, its
+  paths read from the project's folder. `ProjectRecovery` writes a recovery copy of the
+  open project into the settings' `Recovery/` 60 s after unsaved changes appear (not while
+  recording nor in co-op), with the plugins' states of that moment and without touching
+  the project; it is removed as soon as nothing is unsaved and on a clean quit. Each run
+  holds an inter-process lock on its copy: one nobody holds is offered at the next start
+  (Recover / Delete / Not Now), and recovering opens it as unsaved changes to its file.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2501,8 +2511,8 @@ MP3 export. Out of scope: track reordering and colours, groups, sidechain, norma
 reverse, consolidate, loop recording.
 
 - [x] 0. Plan (this list) and draft pull request
-- [ ] 1. Recovery copy: written every 60 s while there are changes, offered after a crash
-- [ ] 2. Backups of earlier saves in `Backups/`
+- [x] 1. Recovery copy: written every 60 s while there are changes, offered after a crash
+- [x] 2. Backups of earlier saves in `Backups/`
 - [ ] 3. Split clips at the playhead; a split clip sounds bit for bit as before
 - [ ] 4. Cut, copy and paste clips and notes
 - [ ] 5. Clip gain and fades: project format 7, network protocol 2, engine
