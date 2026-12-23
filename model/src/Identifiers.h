@@ -79,6 +79,7 @@ inline const juce::Identifier group{"group"};         // a bus tracks go into
 inline const juce::Identifier output{"output"};       // a track's group
 inline const juce::Identifier sidechain{"sidechain"}; // an effect's key track
 inline const juce::Identifier fadeOut{"fadeOut"};
+inline const juce::Identifier stretch{"stretch"};
 inline const juce::Identifier length{"length"};
 
 // MIDI (Phase 6)

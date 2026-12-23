@@ -2805,7 +2805,7 @@ MIDI (its notes already follow the grid when edited), stretching in the samplers
 - [x] 0. Plan (this list) and draft pull request
 - [x] 1. The library in the build, licences; an offline stretch of a file (exact length,
       deterministic, first sample in place)
-- [ ] 2. Model: a clip's stretch, project format 10, network protocol 5
+- [x] 2. Model: a clip's stretch, project format 10, network protocol 5
 - [ ] 3. Controller: the cache of stretched files, rendered on a worker thread; the
       arrangement, waveforms and export use them
 - [ ] 4. Session: stretching (offset, length, fades and takes scaled), fit to tempo
