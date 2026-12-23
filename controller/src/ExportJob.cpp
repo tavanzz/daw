@@ -252,6 +252,37 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
             one->buses.clear();
         }
 
+        // Tracks that key an effect of what is left stay, unheard.
+        {
+            std::vector<juce::int64> wanted;
+            const auto need = [&wanted](const engine::EffectChain& chain) {
+                for (const auto& slot : chain.slots)
+                    if (slot.sidechain != 0)
+                        wanted.push_back(slot.sidechain);
+            };
+            for (const auto& track : one->tracks)
+                need(track.inserts);
+            for (const auto& bus : one->buses)
+                need(bus.inserts);
+            const auto full = wanted.empty() ? nullptr : build();
+            for (std::size_t w = 0; w < wanted.size(); ++w)
+            {
+                const auto is = [id = wanted[w]](const auto& track) { return track.id == id; };
+                if (std::any_of(one->tracks.begin(), one->tracks.end(), is))
+                    continue;
+                const auto found = std::find_if(full->tracks.begin(), full->tracks.end(), is);
+                if (found == full->tracks.end())
+                    continue;
+                found->toMix = false;
+                found->sends.clear();
+                need(found->inserts);
+                one->tracks.push_back(std::move(*found));
+            }
+            // What they read stays alive with the full arrangement's sources.
+            if (full != nullptr)
+                one->sources.insert(one->sources.end(), full->sources.begin(), full->sources.end());
+        }
+
         ++number;
         bounce.file = folder.getChildFile(
             juce::File::createLegalFileName(juce::String(number).paddedLeft('0', 2) + " "

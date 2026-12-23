@@ -77,6 +77,8 @@ engine::EffectChain makeChain(const ChainOwner& owner, const std::vector<model::
         const auto& effect = effects[i];
         const auto& parameters = slot.instance->getDescription().parameters;
         slot.enabled = !effect.isBypassed();
+        slot.sidechain =
+            slot.instance->getDescription().takesSidechain ? effect.getSidechain() : 0;
         slot.parameters.clear();
         slot.automation.clear();
 
@@ -347,6 +349,19 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
     arrangement->numerator = tempoMap.getTimeSignature().numerator;
     arrangement->denominator = tempoMap.getTimeSignature().denominator;
 
+    // The tracks that key an effect somewhere.
+    std::set<model::ObjectId> keys;
+    const auto addKeys = [&keys](const model::EffectList& list) {
+        for (int i = 0; i < list.getNumEffects(); ++i)
+            if (const auto key = list.getEffect(i).getSidechain(); key != 0)
+                keys.insert(key);
+    };
+    for (int t = 0; t < project.getNumTracks(); ++t)
+        addKeys(project.getTrack(t).getEffects());
+    for (int b = 0; b < project.getNumBuses(); ++b)
+        addKeys(project.getBus(b).getEffects());
+    addKeys(project.getMasterEffects());
+
     // Buses first: sends point at them.
     for (int busIndex = 0; busIndex < project.getNumBuses(); ++busIndex)
     {
@@ -410,6 +425,9 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
 
         const bool audible = project.isTrackAudible(trackIndex);
         arrangementTrack.heard = audible;
+        arrangementTrack.muted = track.isMuted();
+        if (const int group = project.indexOfBus(track.getOutput()); group >= 0)
+            arrangementTrack.muted = arrangementTrack.muted || project.getBus(group).isMuted();
         if (audible)
         {
             const auto pan = engine::dsp::panGains(track.getPan());
@@ -443,7 +461,8 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
                 arrangementTrack.midiInput.device =
                     device >= 0 ? device : engine::midi::InputFilter::noDevice;
             }
-            if (audible)
+            // A key plays its notes though another track's solo silences it.
+            if (audible || (!arrangementTrack.muted && keys.count(track.getId()) > 0))
                 addMidiContent(track, sampleRate, arrangementTrack, arrangement->length);
             else
                 for (int c = 0; c < track.getNumClips(); ++c)

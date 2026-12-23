@@ -7,6 +7,7 @@
 #include "support/TestAudioFiles.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
 #include <vector>
@@ -627,4 +628,67 @@ TEST_CASE("A group is heard, soloed, muted and exported as one stem", "[controll
                                            - drums.getSample(channel, i)));
     CHECK(difference < 1.0e-6f);
     CHECK(drums.getMagnitude(0, drums.getNumSamples()) > 0.05f);
+}
+
+TEST_CASE("A sidechain ducks in playback, export and stems, muted keys do not",
+          "[controller][sidechain]")
+{
+    TemporaryDirectory directory;
+    const auto write = [&directory](const juce::String& name, float level) {
+        const auto file = directory.file(name);
+        juce::AudioBuffer<float> samples(2, 24000);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int i = 0; i < samples.getNumSamples(); ++i)
+                samples.setSample(channel, i, (i % 100 < 50) ? level : -level);
+        REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate,
+                                          32, true));
+        return file;
+    };
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({write("kick.wav", 0.8f), write("bass.wav", 0.2f)}, 0);
+    REQUIRE(session.waitForLoads(30000));
+    auto project = session.getProject();
+    auto compressor = project.getTrack(1).getEffects().add("compressor", 0, {});
+    compressor.setParameter("threshold", -40.0);
+    compressor.setParameter("ratio", 20.0);
+    compressor.setParameter("attack", 0.1);
+    compressor.setSidechain(project.getTrack(0).getId());
+    session.update();
+
+    const auto read = [](const juce::File& file) {
+        const auto loaded = daw::engine::io::loadAudioFile(file, sampleRate);
+        REQUIRE(loaded.succeeded());
+        return loaded.audio->samples;
+    };
+    const auto exported = [&](const juce::String& name, bool stems) {
+        daw::controller::ExportSettings settings;
+        settings.file = directory.file(name);
+        settings.bitsPerSample = 32;
+        settings.sampleRate = sampleRate;
+        settings.stems = stems;
+        daw::controller::ExportJob job(session, settings);
+        REQUIRE(job.run().result.wasOk());
+        return stems ? job.getWrittenTo() : settings.file;
+    };
+
+    // The bass alone is ducked far below its 0.2 by the kick, in its stem too.
+    project.getTrack(0).setMuted(false);
+    const auto stems = exported("Song.wav", true);
+    const auto bass = read(stems.getChildFile("02 bass.wav"));
+    CHECK(bass.getMagnitude(12000, 4000) < 0.05f);
+
+    // A muted key says nothing.
+    project.getTrack(0).setMuted(true);
+    session.update();
+    const auto quiet = read(exported("Muted.wav", false));
+    CHECK_THAT(quiet.getMagnitude(12000, 4000), Catch::Matchers::WithinAbs(0.2, 1e-3));
+
+    // Another track's solo does not silence the key.
+    project.getTrack(0).setMuted(false);
+    project.getTrack(1).setSoloed(true);
+    session.update();
+    const auto soloed = read(exported("Soloed.wav", false));
+    CHECK(soloed.getMagnitude(12000, 4000) < 0.05f);
 }

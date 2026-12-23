@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace daw::engine
 {
@@ -185,10 +186,88 @@ MixState MixState::startingAt(const Arrangement& arrangement, int busBlockSize)
     state.tracks.resize(arrangement.tracks.size());
     state.buses.resize(arrangement.buses.size());
 
+    // The tracks in an order that renders every key before what it keys. A key that
+    // would close a circle is left out, the same way for everyone who builds this.
+    const auto numTracks = arrangement.tracks.size();
+    const auto trackOf = [&arrangement](juce::int64 id) {
+        for (std::size_t i = 0; i < arrangement.tracks.size(); ++i)
+            if (arrangement.tracks[i].id == id)
+                return static_cast<int>(i);
+        return -1;
+    };
+    std::vector<std::vector<int>> keyed(numTracks); // per track, per slot: the key track
+    std::vector<int> visits(numTracks, 0);          // 1: on the way, 2: placed
+    const std::function<void(std::size_t)> place = [&](std::size_t i) {
+        visits[i] = 1;
+        const auto& slots = arrangement.tracks[i].inserts.slots;
+        keyed[i].assign(slots.size(), -1);
+        for (std::size_t s = 0; s < slots.size(); ++s)
+        {
+            const int key = slots[s].sidechain != 0 ? trackOf(slots[s].sidechain) : -1;
+            if (key < 0 || visits[static_cast<std::size_t>(key)] == 1)
+                continue;
+            if (visits[static_cast<std::size_t>(key)] == 0)
+                place(static_cast<std::size_t>(key));
+            keyed[i][s] = key;
+        }
+        visits[i] = 2;
+        state.order.push_back(static_cast<int>(i));
+    };
+    for (std::size_t i = 0; i < numTracks; ++i)
+        if (visits[i] == 0)
+            place(i);
+
+    int numKeys = 0;
+    const auto keySlotOf = [&](int track) {
+        auto& slot = state.tracks[static_cast<std::size_t>(track)].keySlot;
+        if (slot < 0)
+            slot = numKeys++;
+        return slot;
+    };
+    // The keys of a chain whose audio arrives `reached` samples late: each effect waits
+    // for its key, or its key for it. Returns how late the chain's audio leaves.
+    const auto alignChain = [&](const EffectChain& chain, std::vector<MixState::Key>& keys,
+                                const auto& keyOfSlot, int reached) {
+        bool any = false;
+        for (std::size_t s = 0; s < chain.slots.size(); ++s)
+            any = any || keyOfSlot(s) >= 0;
+        if (any)
+            keys.resize(chain.slots.size());
+        for (std::size_t s = 0; s < chain.slots.size(); ++s)
+        {
+            if (const int track = keyOfSlot(s); track >= 0)
+            {
+                auto& key = keys[s];
+                const int late = state.tracks[static_cast<std::size_t>(track)].latency;
+                key.source = keySlotOf(track);
+                key.audioDelay = std::max(0, late - reached);
+                reached += key.audioDelay;
+                key.keyDelay = reached - late;
+                key.audio.prepare(2, key.audioDelay);
+                key.audio.setDelay(key.audioDelay);
+                key.key.prepare(2, key.keyDelay);
+                key.key.setDelay(key.keyDelay);
+            }
+            const auto& instance = chain.slots[s].instance;
+            reached += instance != nullptr ? instance->getLatency() : 0;
+        }
+        return reached;
+    };
+    const auto keyedByTrack = [&](const EffectChain& chain) {
+        return [&chain, &trackOf](std::size_t s) {
+            return chain.slots[s].sidechain != 0 ? trackOf(chain.slots[s].sidechain) : -1;
+        };
+    };
+
     // Latencies: of each track's inserts, then what each bus is aligned to (its
     // slowest sender), then where everything meets (see the class description).
-    for (std::size_t i = 0; i < arrangement.tracks.size(); ++i)
-        state.tracks[i].latency = arrangement.tracks[i].inserts.getLatency();
+    for (const int index : state.order)
+    {
+        const auto i = static_cast<std::size_t>(index);
+        state.tracks[i].latency =
+            alignChain(arrangement.tracks[i].inserts, state.tracks[i].keys,
+                       [&](std::size_t s) { return keyed[i][s]; }, 0);
+    }
 
     for (std::size_t i = 0; i < arrangement.tracks.size(); ++i)
         for (const auto& send : arrangement.tracks[i].sends)
@@ -201,10 +280,20 @@ MixState MixState::startingAt(const Arrangement& arrangement, int busBlockSize)
     for (const auto& track : state.tracks)
         meeting = std::max(meeting, track.latency);
     for (std::size_t i = 0; i < arrangement.buses.size(); ++i)
-        meeting = std::max(meeting, state.buses[i].inputLatency +
-                                        arrangement.buses[i].inserts.getLatency());
+    {
+        const auto& chain = arrangement.buses[i].inserts;
+        auto& bus = state.buses[i];
+        const int left = alignChain(chain, bus.keys, keyedByTrack(chain), bus.inputLatency);
+        bus.chainLatency = left - bus.inputLatency;
+        meeting = std::max(meeting, left);
+    }
     state.mixLatency = meeting;
-    state.latency = meeting + arrangement.masterInserts.getLatency();
+    state.latency = alignChain(arrangement.masterInserts, state.masterKeys,
+                               keyedByTrack(arrangement.masterInserts), meeting);
+    for (std::size_t i = 0; i < numTracks; ++i)
+        state.tracks[i].keyGain.reset(arrangement.tracks[i].muted ? 0.0f : 1.0f);
+    if (numKeys > 0)
+        state.keyInputs.setSize(2 * numKeys, std::max(1, busBlockSize));
 
 
     for (std::size_t i = 0; i < arrangement.tracks.size(); ++i)
@@ -248,7 +337,7 @@ MixState MixState::startingAt(const Arrangement& arrangement, int busBlockSize)
         gains.left.reset(bus.leftGain);
         gains.right.reset(bus.rightGain);
         gains.automationBlend.reset(bus.automation.isActive() ? 1.0f : 0.0f);
-        gains.outputDelay = meeting - gains.inputLatency - bus.inserts.getLatency();
+        gains.outputDelay = meeting - gains.inputLatency - gains.chainLatency;
         gains.output.prepare(2, gains.outputDelay);
         gains.output.setDelay(gains.outputDelay);
     }
@@ -293,6 +382,9 @@ void MixState::continueFrom(MixState& previous, const Arrangement& previousArran
         gains.left.setTarget(track.leftGain, rampLength);
         gains.right.setTarget(track.rightGain, rampLength);
         gains.output.adopt(old.output);
+        gains.keyGain = old.keyGain;
+        gains.keyGain.setTarget(track.muted ? 0.0f : 1.0f, rampLength);
+        adoptKeys(gains.keys, track.inserts, old.keys, previousTrack->inserts);
         if (gains.notes != nullptr && old.notes != nullptr)
         {
             gains.notes->adopt(*old.notes, track);
@@ -337,13 +429,29 @@ void MixState::continueFrom(MixState& previous, const Arrangement& previousArran
                 gains.left.setTarget(bus.leftGain, rampLength);
                 gains.right.setTarget(bus.rightGain, rampLength);
                 gains.output.adopt(previous.buses[j].output);
+                adoptKeys(gains.keys, bus.inserts, previous.buses[j].keys,
+                          previousArrangement.buses[j].inserts);
             }
         }
     }
 
+    adoptKeys(masterKeys, arrangement.masterInserts, previous.masterKeys,
+              previousArrangement.masterInserts);
     master = previous.master;
     master.setTarget(arrangement.masterGain, rampLength);
     masterAutomationBlend = previous.masterAutomationBlend;
+}
+
+void MixState::adoptKeys(std::vector<Key>& keys, const EffectChain& chain,
+                         std::vector<Key>& previousKeys, const EffectChain& previousChain) noexcept
+{
+    for (std::size_t s = 0; s < keys.size() && s < chain.slots.size(); ++s)
+        for (std::size_t p = 0; p < previousKeys.size() && p < previousChain.slots.size(); ++p)
+            if (chain.slots[s].instance == previousChain.slots[p].instance)
+            {
+                keys[s].audio.adopt(previousKeys[p].audio);
+                keys[s].key.adopt(previousKeys[p].key);
+            }
 }
 
 bool MixState::movesAudioFrom(const MixState& previous, const Arrangement& previousArrangement,
@@ -380,8 +488,7 @@ bool MixState::movesAudioFrom(const MixState& previous, const Arrangement& previ
 
         const auto& old = previous.buses[static_cast<std::size_t>(match)];
         if (buses[i].inputLatency != old.inputLatency || buses[i].outputDelay != old.outputDelay ||
-            arrangement.buses[i].inserts.getLatency() !=
-                previousArrangement.buses[static_cast<std::size_t>(match)].inserts.getLatency())
+            buses[i].chainLatency != old.chainLatency)
             return true;
     }
 
@@ -406,6 +513,7 @@ void Mixer::prepare(double sampleRate, int maximumBlockSize)
     oldClips.setSize(2, maximumBlockSize);
     underScratch.setSize(2, maximumBlockSize);
     sendScratch.setSize(2, maximumBlockSize);
+    keyScratch.setSize(2, maximumBlockSize);
     gainScratch.assign(static_cast<std::size_t>(maximumBlockSize), 0.0f);
     leftGains.assign(static_cast<std::size_t>(maximumBlockSize), 0.0f);
     rightGains.assign(static_cast<std::size_t>(maximumBlockSize), 0.0f);
@@ -433,9 +541,11 @@ void Mixer::render(const Arrangement& arrangement, MixState& state, juce::int64 
     if (output.getNumChannels() < 2 || numSamples <= 0)
         return;
 
-    // The buses sum a limited stretch at once.
-    const int pieceLimit = arrangement.buses.empty() ? numSamples
-                                                     : std::max(1, state.busInputs.getNumSamples());
+    // The buses sum, and the keys are held, a limited stretch at once.
+    int pieceLimit = arrangement.buses.empty() ? numSamples
+                                               : std::max(1, state.busInputs.getNumSamples());
+    if (state.keyInputs.getNumChannels() > 0)
+        pieceLimit = std::min(pieceLimit, std::max(1, state.keyInputs.getNumSamples()));
 
     for (int done = 0; done < numSamples;)
     {
@@ -461,8 +571,12 @@ void Mixer::renderPiece(const Arrangement& arrangement, MixState& state, juce::i
     for (int channel = 0; channel < state.busInputs.getNumChannels(); ++channel)
         state.busInputs.clear(channel, 0, numSamples);
 
-    for (std::size_t i = 0; i < arrangement.tracks.size(); ++i)
+    for (int channel = 0; channel < state.keyInputs.getNumChannels(); ++channel)
+        state.keyInputs.clear(channel, 0, numSamples);
+
+    for (const int index : state.order)
     {
+        const auto i = static_cast<std::size_t>(index);
         const auto& track = arrangement.tracks[i];
         const ArrangementTrack* before =
             context.previous != nullptr ? findTrack(*context.previous, track.id, i) : nullptr;
@@ -501,7 +615,7 @@ void Mixer::renderPiece(const Arrangement& arrangement, MixState& state, juce::i
 
     if (!arrangement.masterInserts.isEmpty())
         processChain(arrangement.masterInserts, arrangement, mix, numSamples, timelineStart,
-                     context, state.mixLatency);
+                     context, state.mixLatency, {}, &state.masterKeys, &state.keyInputs);
 }
 
 void Mixer::renderVanishedTracks(const Arrangement& arrangement, MixState& state,
@@ -560,6 +674,7 @@ bool Mixer::renderTrack(const Arrangement& arrangement, const ArrangementTrack& 
     // Effects may still be ringing, and delayed audio must still come out: such a
     // track runs on even when nothing new goes in.
     bool runsOn = hasEffects || gains.outputDelay > 0;
+    const bool isKey = gains.keySlot >= 0 && !vanishing;
     for (const auto& send : gains.sends)
         runsOn = runsOn || send.delay > 0;
 
@@ -572,8 +687,10 @@ bool Mixer::renderTrack(const Arrangement& arrangement, const ArrangementTrack& 
 
     // A silent track without effects reads nothing; its gains still move on, as if
     // it had played.
-    if (!runsOn && ((unheard && !sendsBeforeFader) || (!playsTimeline && !playsInput)))
+    if (!runsOn &&
+        ((unheard && !sendsBeforeFader && !isKey) || (!playsTimeline && !playsInput)))
     {
+        gains.keyGain.skip(numSamples);
         for (auto* ramp : {&gains.left, &gains.right, &gains.timeline, &gains.input})
             ramp->skip(numSamples);
         for (auto& send : gains.sends)
@@ -625,7 +742,8 @@ bool Mixer::renderTrack(const Arrangement& arrangement, const ArrangementTrack& 
 
     if (hasEffects)
         processChain(track.inserts, arrangement, channels, numSamples, timelineStart, context, 0,
-                     gains.notes != nullptr ? noteEvents.events() : midi::EventSpan{});
+                     gains.notes != nullptr ? noteEvents.events() : midi::EventSpan{},
+                     &gains.keys, vanishing ? nullptr : &busState.keyInputs);
 
     if (vanishing)
     {
@@ -635,6 +753,20 @@ bool Mixer::renderTrack(const Arrangement& arrangement, const ArrangementTrack& 
                 channels[channel][i] -= channels[channel][i] *
                                         (static_cast<float>(context.crossfadeDone + i + 1) /
                                          fullLength);
+    }
+
+    // What keys other tracks' effects: after the inserts, before the fader.
+    if (isKey && busState.keyInputs.getNumChannels() >= 2 * (gains.keySlot + 1))
+    {
+        float* const key[] = {busState.keyInputs.getWritePointer(2 * gains.keySlot),
+                              busState.keyInputs.getWritePointer(2 * gains.keySlot + 1)};
+        for (int channel = 0; channel < 2; ++channel)
+            juce::FloatVectorOperations::copy(key[channel], channels[channel], numSamples);
+        gains.keyGain.apply(key, 2, numSamples);
+    }
+    else
+    {
+        gains.keyGain.skip(numSamples);
     }
 
     addSends(track, gains, true, numSamples, busOwner, busState, context, timelineStart);
@@ -715,11 +847,11 @@ void Mixer::renderBuses(const Arrangement& arrangement, MixState& state, juce::i
 
         if (!bus.inserts.isEmpty())
             processChain(bus.inserts, arrangement, channels, numSamples, timelineStart, context,
-                         gains.inputLatency);
+                         gains.inputLatency, {}, &gains.keys, &state.keyInputs);
 
         applyPannedGains(bus.automation, gains.left, gains.right, gains.automationBlend, channels,
                          numSamples, context, timelineStart,
-                         gains.inputLatency + bus.inserts.getLatency());
+                         gains.inputLatency + gains.chainLatency);
 
         if (bus.meter != nullptr)
         {
@@ -810,12 +942,36 @@ void Mixer::gatherNotes(const ArrangementTrack& track, MixState::TrackGains& gai
 
 void Mixer::processChain(const EffectChain& chain, const Arrangement& arrangement,
                          float* const* channels, int numSamples, juce::int64 timelineStart,
-                         const MixContext& context, int latency, midi::EventSpan events) noexcept
+                         const MixContext& context, int latency, midi::EventSpan events,
+                         std::vector<MixState::Key>* keys,
+                         const juce::AudioBuffer<float>* keyInputs) noexcept
 {
-    for (const auto& slot : chain.slots)
+    for (std::size_t index = 0; index < chain.slots.size(); ++index)
     {
+        const auto& slot = chain.slots[index];
         if (slot.instance == nullptr)
             continue;
+
+        // A keyed effect: its audio may wait for the key, or the key for it.
+        const float* key[2] = {};
+        bool hasKey = false;
+        if (keys != nullptr && index < keys->size() && (*keys)[index].source >= 0)
+        {
+            auto& wait = (*keys)[index];
+            if (wait.audioDelay > 0)
+                wait.audio.process(channels, 2, numSamples);
+            latency += wait.audioDelay;
+            if (keyInputs != nullptr && keyInputs->getNumChannels() >= 2 * (wait.source + 1))
+            {
+                const float* const from[] = {keyInputs->getReadPointer(2 * wait.source),
+                                             keyInputs->getReadPointer(2 * wait.source + 1)};
+                float* const to[] = {keyScratch.getWritePointer(0), keyScratch.getWritePointer(1)};
+                wait.key.process(from, to, 2, numSamples);
+                key[0] = to[0];
+                key[1] = to[1];
+                hasKey = true;
+            }
+        }
 
         // Where the audio reaching this effect is on the timeline: behind what is read
         // by the latency of everything before it.
@@ -861,6 +1017,7 @@ void Mixer::processChain(const EffectChain& chain, const Arrangement& arrangemen
         // The notes go to the instruments (the one at the head of the chain, and one
         // being replaced while it fades out); effects ignore them.
         slotContext.events = events;
+        slotContext.sidechain = hasKey ? key : nullptr;
 
         fx::SlotSettings settings;
         settings.parameters = slot.parameters;

@@ -592,6 +592,13 @@ Modules with one-way dependencies:
   id `ArrangementSend::outputSendId()`, so buses, delay compensation and stems (a group's
   stem is its bus's) work unchanged. Moving a track between outputs crossfades over 20 ms
   (`TrackGains::mix`). `Project::isTrackAudible()` includes the group's mute and solo.
+- Sidechain (Phase 13): an effect with `takesSidechain` (the compressor) names a key
+  track (`model::Effect::getSidechain()`, `ChainSlot::sidechain`). `MixState` renders keys
+  before what they key (a key closing a circle is left out), copies each key after its
+  inserts into `keyInputs` (silent when the track or its group is muted), and at the keyed
+  slot delays whichever of audio and key is early (`MixState::Key`); that audio delay counts
+  as chain latency. Key tracks render even when unheard, and stay, unheard, in the stems of
+  what they key.
 - Latency compensation (Phase 4): `MixState::startingAt()` works out each track's
   insert latency L(t), what each bus aligns its sends to (its slowest sender,
   A(b)), and where all tracks and buses meet (M); sends are delayed by A(b) - L(t),
@@ -2700,7 +2707,7 @@ groups, a bus as a sidechain source.
       project format 9, network protocol 4
 - [x] 2. Groups in the arrangement and the mixer
 - [x] 3. Audibility (one rule for mute and solo) and stems
-- [ ] 4. Sidechain in the engine for the compressor, latency aligned
+- [x] 4. Sidechain in the engine for the compressor, latency aligned
 - [ ] 5. Session and co-op: editing, cycles, removal, recording, presets
 - [ ] 6. Desktop UI: group strips, output and sidechain menus
 - [ ] 7. Sidechain for plugins

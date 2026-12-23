@@ -111,6 +111,7 @@ struct ChainSlot
     std::vector<float> parameters; ///< normalised values set by the user, one per parameter
     bool enabled = true;           ///< false: bypassed, or fading out before it is removed
     std::uint32_t revival = 0;     ///< see fx::SlotSettings
+    juce::int64 sidechain = 0;     ///< the id of the track that keys it, or 0
 
     /** Per parameter, its automation (normalised values) or null; may be shorter
         than the parameter list. */
@@ -190,6 +191,7 @@ struct ArrangementTrack
     float rightGain = 1.0f;
     GainAutomation automation;
     bool toMix = true; ///< false: heard only through its sends (in a group, or a bus stem)
+    bool muted = false; ///< it or its group: as a sidechain key it is then silent
     std::vector<ClipSegment> segments; ///< sorted by start, never overlapping
     /** What is heard below crossfading clips, added to the segments. */
     std::vector<ClipSegment> underneath;
