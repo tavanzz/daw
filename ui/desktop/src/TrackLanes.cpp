@@ -718,12 +718,12 @@ void TrackLanes::mouseMove(const juce::MouseEvent& event)
     }
 
     const auto hit = clipAt(event.position);
-    auto cursor = juce::MouseCursor::NormalCursor;
+    auto shape = juce::MouseCursor::NormalCursor;
     if (hit && hit->zone == Zone::gain)
-        cursor = juce::MouseCursor::UpDownResizeCursor;
+        shape = juce::MouseCursor::UpDownResizeCursor;
     else if (hit && hit->zone != Zone::body)
-        cursor = juce::MouseCursor::LeftRightResizeCursor;
-    setMouseCursor(cursor);
+        shape = juce::MouseCursor::LeftRightResizeCursor;
+    setMouseCursor(shape);
 }
 
 void TrackLanes::mouseDown(const juce::MouseEvent& event)
