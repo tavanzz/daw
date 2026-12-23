@@ -14,6 +14,14 @@ void registerAudioFormats(juce::AudioFormatManager& formats);
     only roughly and seeking in it is not exact, so none is streamed. */
 [[nodiscard]] bool needsConversion(const juce::File& file);
 
+/** The samples of an MP3, counted frame by frame: without a VBR header its length is only
+    guessed from its size, short or long. 0 if no frame is found. */
+[[nodiscard]] juce::int64 countMp3Samples(const juce::File& file);
+
+/** How many samples to read from reader, opened on file: its length, but for an MP3 the
+    frames counted. Reading may fail within the last frames of one. */
+[[nodiscard]] juce::int64 lengthToRead(const juce::File& file, const juce::AudioFormatReader& reader);
+
 /** Writes the audio of source into target as a 32-bit float WAV (a decoded MP3 may pass
     full scale) at its own rate. On failure nothing is left at target. Not for the audio
     thread: reads and writes the whole file. */

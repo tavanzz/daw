@@ -78,7 +78,10 @@ public:
             {
                 icon = juce::MessageBoxIconType::WarningIcon;
                 text << "\n\nThe mix goes over 0 dBFS: ";
-                if (settings.bitsPerSample == 32)
+                if (settings.format == controller::ExportSettings::Format::mp3)
+                    text << "an MP3 of it distorts when played. Lower the master volume and "
+                            "export again.";
+                else if (settings.bitsPerSample == 32)
                     text << "the float file keeps it, but it will clip when played or "
                             "converted.";
                 else

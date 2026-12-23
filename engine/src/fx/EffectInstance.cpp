@@ -112,6 +112,8 @@ void EffectInstance::restart() noexcept
     dryDelay.clear();
     started = false;
     sleeping = false;
+    failedHere = false;
+    failed.store(false, std::memory_order_relaxed);
 }
 
 void EffectInstance::gatherEvents(midi::EventSpan events, int offset, int numSamples,

@@ -48,13 +48,14 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
 
     // JUCE reports a WAV whose data chunk was cut short (an interrupted download, say)
     // as having no samples at all.
-    if (reader->lengthInSamples <= 0)
+    const auto length = lengthToRead(file, *reader);
+    if (length <= 0)
         return failure(std::move(result), quotedName + " contains no audio, or is incomplete.");
 
     const auto convertedLength =
-        dsp::resampledLength(reader->lengthInSamples, reader->sampleRate, targetSampleRate);
+        dsp::resampledLength(length, reader->sampleRate, targetSampleRate);
 
-    if (reader->lengthInSamples > maximumAudioLength || convertedLength > maximumAudioLength)
+    if (length > maximumAudioLength || convertedLength > maximumAudioLength)
     {
         const auto maximumMinutes =
             static_cast<int>(static_cast<double>(maximumAudioLength) / targetSampleRate / 60.0);
@@ -63,10 +64,13 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
     }
 
     juce::AudioBuffer<float> decoded(result.numChannels,
-                                     static_cast<int>(reader->lengthInSamples));
+                                     static_cast<int>(length));
 
+    decoded.clear();
+    // An MP3's last frames may give nothing (see lengthToRead()).
     if (!reader->read(decoded.getArrayOfWritePointers(), decoded.getNumChannels(), 0,
-                      decoded.getNumSamples()))
+                      decoded.getNumSamples())
+        && !needsConversion(file))
         return failure(std::move(result), quotedName + " could not be read completely.");
 
     auto audio = std::make_unique<AudioData>();

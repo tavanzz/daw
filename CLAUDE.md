@@ -1397,10 +1397,10 @@ Modules with one-way dependencies:
 
 - FLAC and MP3 (Phase 10, `engine/io/AudioFormats`): clips stream WAV, AIFF and FLAC,
   all exact in length and seeking; samples also load MP3 whole. An imported MP3 is
-  converted (`convertToWav()`, 32-bit float at its rate, on the message thread) into the
+  converted (`convertToWav()`, 32-bit float at its rate, its length counted frame by frame
+  (`countMp3Samples()`, since JUCE only guesses it without a VBR header), on the message thread) into the
   project's `Audio/` folder, or one's own folder in co-op, so a project never saved is
-  saved first (`Session::needsProjectFolder()`). JUCE's MP3 reader estimates the length of
-  a file without a VBR header and keeps the encoder's leading silence.
+  saved first (`Session::needsProjectFolder()`). The encoder's leading silence stays.
 
 - FLAC and stems (Phase 10): an export is WAV or FLAC (16 or 24 bits). Stems are a file
   per heard track and per fed bus in a new "<name> stems" folder, without the master's

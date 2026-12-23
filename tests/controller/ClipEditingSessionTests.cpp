@@ -1,3 +1,4 @@
+#include "daw/engine/io/AudioFormats.h"
 #include "daw/engine/io/AudioFileLoader.h"
 #include "daw/controller/ExportJob.h"
 #include "daw/controller/NoteEditing.h"
@@ -503,4 +504,59 @@ TEST_CASE("An MP3 export is the mix, encoded by the lame program", "[controller]
               .run()
               .result.getErrorMessage()
               .contains("no MP3 encoder"));
+}
+
+// An MP3 with a VBR header states its length; without one it is only estimated, and a
+// conversion must still keep the end.
+TEST_CASE("Converting an MP3 keeps its whole length, with or without a length header",
+          "[engine][mp3]")
+{
+    TemporaryDirectory directory;
+    // Silence, noise, and a burst in the last tenth of a second.
+    constexpr int length = 44100 * 6;
+    juce::AudioBuffer<float> samples(2, length);
+    samples.clear();
+    juce::Random random(3);
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        for (int i = 44100; i < 44100 * 3; ++i)
+            samples.setSample(channel, i, random.nextFloat() - 0.5f);
+        for (int i = length - 4410; i < length; ++i)
+            samples.setSample(channel, i, i % 100 < 50 ? 0.5f : -0.5f);
+    }
+    const auto wav = directory.file("marker.wav");
+    REQUIRE(daw::test::writeAudioFile(wav, daw::test::AudioFileType::wav, samples, 44100.0, 16));
+
+    const std::vector<juce::StringArray> encodings{
+        {"--cbr", "-b", "128"}, {"--cbr", "-b", "320"}, {"-V", "2"}, {"-V", "2", "-t"},
+        {"-V", "7", "-t"}, {"--cbr", "-b", "128", "-t"}};
+    for (const auto& options : encodings)
+    {
+        INFO(options.joinIntoString(" "));
+        const auto mp3 = directory.file("marker.mp3");
+        juce::StringArray command{DAW_LAME, "--silent"};
+        command.addArray(options);
+        command.add(wav.getFullPathName());
+        command.add(mp3.getFullPathName());
+        juce::ChildProcess lame;
+        REQUIRE(lame.start(command, 0));
+        REQUIRE(lame.waitForProcessToFinish(30000));
+        REQUIRE(lame.getExitCode() == 0);
+
+        const auto converted = directory.file("converted.wav");
+        REQUIRE(daw::engine::io::convertToWav(mp3, converted).wasOk());
+        const auto loaded = daw::engine::io::loadAudioFile(converted, 44100.0);
+        REQUIRE(loaded.succeeded());
+        const auto& audio = loaded.audio->samples;
+        CAPTURE(audio.getNumSamples());
+        // Nothing lost; at most the encoder's padding and an estimate's slack added.
+        CHECK(audio.getNumSamples() >= length);
+        CHECK(audio.getNumSamples() < length + 44100 / 2);
+        // The burst is there, where it was (the codec delays it by under 50 ms).
+        int last = audio.getNumSamples() - 1;
+        while (last > 0 && std::abs(audio.getSample(0, last)) < 0.2f)
+            --last;
+        CHECK(last >= length - 100);
+        CHECK(last < length + 2400);
+    }
 }
