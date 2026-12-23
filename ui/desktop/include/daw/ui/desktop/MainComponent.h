@@ -25,6 +25,11 @@
 #include <functional>
 #include <memory>
 
+namespace daw::controller
+{
+class ProjectRecovery;
+}
+
 namespace daw::ui::desktop
 {
 
@@ -101,7 +106,12 @@ public:
         coopClose,
         // One command per theme of the library, in menu order (Cmd+1, Cmd+2, ...).
         firstTheme = 0x2100,
-        lastTheme = firstTheme + 8
+        lastTheme = firstTheme + 8,
+        splitClips,
+        cutSelection,
+        copySelection,
+        pasteClipboard,
+        crossfadeClips
     };
 
     /** pluginLibrary: the app's plugins (null: only the built-in effects). */
@@ -150,6 +160,12 @@ public:
     void showFirstLaunch(services::FirstLaunchPages pages, std::function<void(std::optional<bool>)> finished);
 
     void showError(const juce::String& title, const juce::String& message);
+
+    /** Offers the newest recovery copy left by a run that ended without closing its
+        project (Recover / Delete / Not Now), the next one after Delete. withPlugins
+        as for Session::openProject(); declined runs if none is recovered. */
+    void offerProjectRecovery(controller::ProjectRecovery& recovery, bool withPlugins,
+                              std::function<void()> declined);
 
     /** If the project has unsaved changes, asks whether to save them first; then
         runs next, unless the user cancelled (or saving failed). */
@@ -205,6 +221,9 @@ private:
     void chooseProjectToSave(std::function<void()> afterSaving = {},
                              const juce::String& title = "Save the project");
     void saveThen(std::function<void()> afterSaving);
+    /** Imports audio, first asking where to save a project that needs a folder for it. */
+    void importAudioFiles(juce::Array<juce::File> files, model::Ticks position,
+                          std::optional<model::ObjectId> ontoTrack);
     void showAudioSettings();
     void toggleRecording();
     void startRecording();

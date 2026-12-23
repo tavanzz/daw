@@ -1,6 +1,7 @@
 #include "daw/engine/io/AudioFileLoader.h"
 
 #include "daw/engine/dsp/Resampler.h"
+#include "daw/engine/io/AudioFormats.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -29,15 +30,13 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
     if (!file.existsAsFile())
         return failure(std::move(result), quotedName + " does not exist.");
 
-    // Phase 1 plays WAV and AIFF only, even though JUCE could decode more formats.
     juce::AudioFormatManager formats;
-    formats.registerFormat(new juce::WavAudioFormat(), true);
-    formats.registerFormat(new juce::AiffAudioFormat(), false);
+    registerAudioFormats(formats);
 
     const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
 
     if (reader == nullptr)
-        return failure(std::move(result), quotedName + " is not a WAV or AIFF file, or it is damaged.");
+        return failure(std::move(result), quotedName + " is not a WAV, AIFF, FLAC or MP3 file, or it is damaged.");
 
     result.formatName = reader->getFormatName();
     result.sourceSampleRate = reader->sampleRate;
@@ -49,13 +48,14 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
 
     // JUCE reports a WAV whose data chunk was cut short (an interrupted download, say)
     // as having no samples at all.
-    if (reader->lengthInSamples <= 0)
+    const auto length = lengthToRead(file, *reader);
+    if (length <= 0)
         return failure(std::move(result), quotedName + " contains no audio, or is incomplete.");
 
     const auto convertedLength =
-        dsp::resampledLength(reader->lengthInSamples, reader->sampleRate, targetSampleRate);
+        dsp::resampledLength(length, reader->sampleRate, targetSampleRate);
 
-    if (reader->lengthInSamples > maximumAudioLength || convertedLength > maximumAudioLength)
+    if (length > maximumAudioLength || convertedLength > maximumAudioLength)
     {
         const auto maximumMinutes =
             static_cast<int>(static_cast<double>(maximumAudioLength) / targetSampleRate / 60.0);
@@ -64,10 +64,13 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
     }
 
     juce::AudioBuffer<float> decoded(result.numChannels,
-                                     static_cast<int>(reader->lengthInSamples));
+                                     static_cast<int>(length));
 
+    decoded.clear();
+    // An MP3's last frames may give nothing (see lengthToRead()).
     if (!reader->read(decoded.getArrayOfWritePointers(), decoded.getNumChannels(), 0,
-                      decoded.getNumSamples()))
+                      decoded.getNumSamples())
+        && !needsConversion(file))
         return failure(std::move(result), quotedName + " could not be read completely.");
 
     auto audio = std::make_unique<AudioData>();

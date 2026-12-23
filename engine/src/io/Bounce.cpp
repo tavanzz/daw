@@ -34,6 +34,9 @@ BounceResult bounceToWav(const Arrangement& arrangement, const BounceSettings& s
     const bool floatingPoint = settings.bitsPerSample == 32;
     if (settings.bitsPerSample != 16 && settings.bitsPerSample != 24 && !floatingPoint)
         return fail("only 16-bit, 24-bit and 32-bit float WAV files can be written.");
+    const bool flac = settings.type == BounceSettings::FileType::flac;
+    if (flac && floatingPoint)
+        return fail("FLAC files hold 16 or 24 bits.");
     if (settings.end <= settings.start || settings.start < 0)
         return fail("there is nothing to export in the chosen range.");
     if (!(arrangement.sampleRate > 0.0))
@@ -57,7 +60,9 @@ BounceResult bounceToWav(const Arrangement& arrangement, const BounceSettings& s
                                                                  : SampleFormat::integral);
 
         juce::WavAudioFormat wav;
-        const auto writer = wav.createWriterFor(stream, options);
+        juce::FlacAudioFormat flacFormat;
+        juce::AudioFormat& format = flac ? static_cast<juce::AudioFormat&>(flacFormat) : wav;
+        const auto writer = format.createWriterFor(stream, options);
         if (writer == nullptr)
             return fail("this format is not supported at this sample rate.");
 
@@ -65,6 +70,8 @@ BounceResult bounceToWav(const Arrangement& arrangement, const BounceSettings& s
         renderer.setPosition(settings.start);
         if (settings.includeTail)
             renderer.setTimelineEnd(settings.end);
+        if (settings.silentAfter >= 0)
+            renderer.setTimelineEnd(settings.silentAfter);
 
         constexpr int blockSize = OfflineRenderer::defaultBlockSize;
         juce::AudioBuffer<float> block(2, blockSize);

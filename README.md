@@ -102,6 +102,12 @@ the others in the background; Play for Everyone starts every copy at the same mo
 whoever drops out comes back by themselves. See [CLAUDE.md](CLAUDE.md#status) for the
 steps.
 
+Phase 10 (v0.10.0): work kept safe, clip editing and export. A recovery copy of unsaved
+work offered after a crash, backups of earlier saves, splitting and copying clips and
+notes, clip gain, fades and crossfades, FLAC and MP3 import, and export as WAV, FLAC or
+MP3, mixed or as stems. Project format version 7; co-op protocol version 2, so everyone
+in a session needs the same version and a co-op server must be updated too.
+
 ## Building
 
 ### Requirements
@@ -141,13 +147,30 @@ The macOS app bundle ends up in `build/<preset>/app/daw_app_artefacts/<Config>/M
 
 ## Using the app
 
-Add WAV or AIFF files with File > Import Audio (they land at the playhead, one new
+Add WAV, AIFF, FLAC or MP3 files with File > Import Audio (they land at the playhead, one new
 track each) or by dragging them onto the tracks: one file dropped on a track goes onto
-that track. Files are converted to the output device's sample rate when needed.
+that track. Files are converted to the output device's sample rate when needed. An MP3 is
+converted to a WAV in the project's `Audio` folder (a project never saved asks where to
+go first).
 
 - Drag a clip to move it (also onto another track), drag its left or right edge to
   trim it, click it to select it (Shift adds to the selection). Moves and edges snap
   to the grid unless Cmd is held. Where clips overlap, the one on top is heard.
+- S splits the selected clips (or all under the playhead) there; Cmd+X, Cmd+C and Cmd+V
+  cut, copy and paste clips at the playhead, and notes in the piano roll.
+- A selected audio clip has a handle at each top corner to fade it in or out, and a tag
+  at the bottom left to drag its level up or down (double-click: back to 0 dB). A fade
+  over another clip of the track crossfades with it; Alt+Cmd+F crossfades the selected
+  clips over their whole overlap.
+
+Files and export:
+
+- While there are unsaved changes a recovery copy is written every minute; after a crash
+  the app offers it. Each save keeps what the file held before in `Backups/` next to it
+  (the last 10).
+- File > Export writes the mix (or the loop) as WAV, FLAC or MP3; "Stems" writes a file per
+  track and bus instead, without the master's effects, all of one length, in a folder of
+  their own.
 - Click the ruler or an empty part of a track to move the playhead; drag across the
   ruler to set the loop region.
 - Double-click the tempo or the time signature to change them; double-click a track
@@ -254,6 +277,9 @@ Effects, buses and automation:
 | Loop / Snap / Mixer | L / N / X |
 | Undo / Redo | Cmd+Z / Shift+Cmd+Z |
 | Delete the selected clips | Backspace or Delete |
+| Split at the playhead | S |
+| Cut / copy / paste clips (or notes) | Cmd+X / Cmd+C / Cmd+V |
+| Crossfade the selected clips | Alt+Cmd+F |
 | New track | Cmd+T |
 | Import audio or MIDI / Export mix | Cmd+I / Cmd+E |
 | New / Open / Save / Save As project | Cmd+N / Cmd+O / Cmd+S / Shift+Cmd+S |

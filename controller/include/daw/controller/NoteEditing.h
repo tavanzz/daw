@@ -79,6 +79,16 @@ struct NoteDragResult
                                         model::Ticks pointerDelta, int keyDelta,
                                         const ClipFrame& frame, const Snapper& snap, bool copy);
 
+/** The selected notes (all when none is), in order, their starts counted from the
+    earliest one's: what a copy keeps. */
+[[nodiscard]] std::vector<model::Note> copiedNotes(const std::vector<model::Note>& notes,
+                                                   const NoteIds& selected);
+
+/** copied (see copiedNotes()) added with the earliest at content tick at, with new
+    ids, and selected. */
+[[nodiscard]] NoteDragResult pastedNotes(std::vector<model::Note> notes,
+                                         const std::vector<model::Note>& copied, model::Ticks at);
+
 /** The selected notes' ends dragged by pointerDelta, grabbed by one of them: its end
     snaps, the others' ends move by the same amount; every note keeps at least one
     tick (one grid step when snapping). */

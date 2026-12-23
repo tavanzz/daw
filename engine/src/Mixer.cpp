@@ -12,6 +12,68 @@ namespace daw::engine
 namespace
 {
 
+// Reads what of the segment falls in [timelineStart, timelineEnd) into left and right,
+// which start at timelineStart, at its level.
+void readSegment(const ClipSegment& segment, juce::int64 timelineStart, juce::int64 timelineEnd,
+                 float* left, float* right) noexcept;
+
+// The clip's own gain and fades; a neutral clip's samples are left as they are.
+void applyClipLevel(const ClipSegment& segment, juce::int64 from, int length, float* left,
+                    float* right) noexcept
+{
+    if (segment.gain != 1.0f)
+    {
+        juce::FloatVectorOperations::multiply(left, segment.gain, length);
+        juce::FloatVectorOperations::multiply(right, segment.gain, length);
+    }
+
+    const juce::int64 to = from + length;
+    // A fade's gain at x (0 to 1 of its length): linear, or a quarter sine in a crossfade.
+    const auto shaped = [](double x, bool equalPower) {
+        return static_cast<float>(equalPower ? std::sin(x * juce::MathConstants<double>::halfPi) : x);
+    };
+    if (segment.underLength > 0)
+        for (juce::int64 position = from; position < to; ++position)
+        {
+            const auto distance = segment.underFadesIn ? segment.underStart - position
+                                                       : position - segment.underStart + 1;
+            const double x = std::clamp(static_cast<double>(distance)
+                                            / static_cast<double>(segment.underLength), 0.0, 1.0);
+            const auto gain = static_cast<float>(std::cos(x * juce::MathConstants<double>::halfPi));
+            const auto i = static_cast<std::size_t>(position - from);
+            left[i] *= gain;
+            right[i] *= gain;
+        }
+
+    if (segment.clipFadeIn > 0)
+    {
+        const juce::int64 fadeEnd = segment.clipStart + segment.clipFadeIn;
+        for (juce::int64 position = from; position < std::min(to, fadeEnd); ++position)
+        {
+            const auto gain = shaped(static_cast<double>(position - segment.clipStart + 1)
+                                         / static_cast<double>(segment.clipFadeIn),
+                                     segment.equalPowerIn);
+            const auto i = static_cast<std::size_t>(position - from);
+            left[i] *= gain;
+            right[i] *= gain;
+        }
+    }
+
+    if (segment.clipFadeOut > 0)
+    {
+        const juce::int64 fadeStart = segment.clipEnd - segment.clipFadeOut;
+        for (juce::int64 position = std::max(from, fadeStart); position < to; ++position)
+        {
+            const auto gain = shaped(static_cast<double>(segment.clipEnd - position)
+                                         / static_cast<double>(segment.clipFadeOut),
+                                     segment.equalPowerOut);
+            const auto i = static_cast<std::size_t>(position - from);
+            left[i] *= gain;
+            right[i] *= gain;
+        }
+    }
+}
+
 // Multiplies the samples of [from, from + length) that fall in the segment's fades
 // by their fade gains. Each gain depends only on the sample's place in the segment.
 void applyFades(const ClipSegment& segment, juce::int64 from, int length, float* left,
@@ -48,6 +110,27 @@ void applyFades(const ClipSegment& segment, juce::int64 from, int length, float*
             right[i] *= gain;
         }
     }
+}
+
+void readSegment(const ClipSegment& segment, juce::int64 timelineStart, juce::int64 timelineEnd,
+                 float* left, float* right) noexcept
+{
+    const juce::int64 from = std::max(segment.start, timelineStart);
+    const juce::int64 to = std::min(segment.end, timelineEnd);
+    const auto offset = static_cast<int>(from - timelineStart);
+    const auto length = static_cast<int>(to - from);
+    const juce::int64 sourcePosition = segment.sourceStart + (from - segment.start);
+
+    // Mono sources play on both channels; sources beyond stereo give their first two.
+    const auto* source = segment.source;
+    source->read(0, sourcePosition, left + offset, length);
+    if (source->getNumChannels() > 1)
+        source->read(1, sourcePosition, right + offset, length);
+    else
+        juce::FloatVectorOperations::copy(right + offset, left + offset, length);
+
+    applyClipLevel(segment, from, length, left + offset, right + offset);
+    applyFades(segment, from, length, left + offset, right + offset);
 }
 
 // The track with that id, looking at the same position first: tracks usually keep
@@ -311,6 +394,7 @@ void Mixer::prepare(double sampleRate, int maximumBlockSize)
     scratch.setSize(2, maximumBlockSize);
     inputScratch.setSize(2, maximumBlockSize);
     oldClips.setSize(2, maximumBlockSize);
+    underScratch.setSize(2, maximumBlockSize);
     sendScratch.setSize(2, maximumBlockSize);
     gainScratch.assign(static_cast<std::size_t>(maximumBlockSize), 0.0f);
     leftGains.assign(static_cast<std::size_t>(maximumBlockSize), 0.0f);
@@ -374,7 +458,8 @@ void Mixer::renderPiece(const Arrangement& arrangement, MixState& state, juce::i
             context.previous != nullptr ? findTrack(*context.previous, track.id, i) : nullptr;
 
         if (!renderTrack(arrangement, track, state.tracks[i], timelineStart, numSamples, context,
-                         before, arrangement, state, false))
+                         before, arrangement, state, false)
+            || !track.toMix)
             continue;
 
         // A plain add, never a fused multiply-add, so that rounding is the same
@@ -990,21 +1075,21 @@ void Mixer::readClips(const ArrangementTrack& track, juce::int64 timelineStart, 
     for (auto segment = first; segment != track.segments.end() && segment->start < timelineEnd;
          ++segment)
     {
-        const juce::int64 from = std::max(segment->start, timelineStart);
-        const juce::int64 to = std::min(segment->end, timelineEnd);
+        readSegment(*segment, timelineStart, timelineEnd, channels[0], channels[1]);
+    }
+
+    // What crossfading clips let through from below.
+    for (const auto& piece : track.underneath)
+    {
+        if (piece.end <= timelineStart || piece.start >= timelineEnd)
+            continue;
+        const juce::int64 from = std::max(piece.start, timelineStart);
         const auto offset = static_cast<int>(from - timelineStart);
-        const auto length = static_cast<int>(to - from);
-        const juce::int64 sourcePosition = segment->sourceStart + (from - segment->start);
-
-        // Mono sources play on both channels; sources beyond stereo give their first two.
-        const auto* source = segment->source;
-        source->read(0, sourcePosition, channels[0] + offset, length);
-        if (source->getNumChannels() > 1)
-            source->read(1, sourcePosition, channels[1] + offset, length);
-        else
-            juce::FloatVectorOperations::copy(channels[1] + offset, channels[0] + offset, length);
-
-        applyFades(*segment, from, length, channels[0] + offset, channels[1] + offset);
+        const auto length = static_cast<int>(std::min(piece.end, timelineEnd) - from);
+        float* const added[] = {underScratch.getWritePointer(0), underScratch.getWritePointer(1)};
+        readSegment(piece, from, from + length, added[0], added[1]);
+        juce::FloatVectorOperations::add(channels[0] + offset, added[0], length);
+        juce::FloatVectorOperations::add(channels[1] + offset, added[1], length);
     }
 }
 

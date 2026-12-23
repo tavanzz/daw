@@ -160,8 +160,17 @@ AppController::AppController(const juce::String& name, Options options)
     updateWindowTitle();
     startTimerHz(updateRateHz);
 
-    if (!crashed.isEmpty())
-        offerProjectWithoutCrashedPlugins(crashed);
+    // Unsaved work of a run that did not close comes first; the project kept from a
+    // crashing plugin is offered if it is not recovered.
+    recovery = std::make_unique<controller::ProjectRecovery>(settings.getFolder().getChildFile("Recovery"));
+    const auto offerCrashed = [this, crashed, guard = std::weak_ptr<bool>(alive)] {
+        if (guard.lock() != nullptr && !crashed.isEmpty())
+            offerProjectWithoutCrashedPlugins(crashed);
+    };
+    if (releaseCheck)
+        offerCrashed();
+    else
+        view().offerProjectRecovery(*recovery, crashed.isEmpty(), offerCrashed);
 }
 
 void AppController::offerProjectWithoutCrashedPlugins(const juce::StringArray& names)
@@ -646,6 +655,8 @@ void AppController::timerCallback()
     if (coop != nullptr)
         coop->update(); // changes of others reach the session before it builds the engine's
     session.update();
+    if (recovery != nullptr && !runOptions.smokeTest.has_value())
+        recovery->update(session, juce::Time::getMillisecondCounterHiRes() / 1000.0);
 
     logProject();
 

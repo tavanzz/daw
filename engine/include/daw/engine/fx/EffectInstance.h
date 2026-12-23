@@ -147,6 +147,10 @@ public:
         rings on). */
     void panic() noexcept;
 
+    /** While nothing processes it: as if it had not run yet, so that an export can render
+        with it again (stems). Effects and held audio are cleared. */
+    void restart() noexcept;
+
     [[nodiscard]] bool hasFailed() const noexcept { return failed.load(std::memory_order_relaxed); }
 
     /** The thread that processes: whether the effect runs (it is not fully dry). */

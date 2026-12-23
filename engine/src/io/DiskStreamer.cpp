@@ -1,4 +1,5 @@
 #include "daw/engine/io/DiskStreamer.h"
+#include "daw/engine/io/AudioFormats.h"
 
 #include "daw/engine/dsp/Resampler.h"
 
@@ -17,8 +18,7 @@ constexpr int blockLength = DiskStreamer::blockLength;
 std::unique_ptr<juce::AudioFormatReader> openFormatReader(const juce::File& file)
 {
     juce::AudioFormatManager formats;
-    formats.registerFormat(new juce::WavAudioFormat(), true);
-    formats.registerFormat(new juce::AiffAudioFormat(), false);
+    registerStreamableFormats(formats);
     return std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(file));
 }
 
@@ -223,7 +223,7 @@ std::shared_ptr<StreamingAudioSource> DiskStreamerCore::open(
     const auto reader = settings.openReader(file);
     if (reader == nullptr)
     {
-        error = quotedName + " is not a WAV or AIFF file, or it is damaged.";
+        error = quotedName + " is not a WAV, AIFF or FLAC file, or it is damaged.";
         return nullptr;
     }
 
@@ -279,10 +279,12 @@ void DiskStreamerCore::setPlan(std::initializer_list<const Arrangement*> arrange
         }
 
         for (const auto& track : arrangement->tracks)
-            for (const auto& segment : track.segments)
-                if (std::any_of(newPlan->sources.begin(), newPlan->sources.end(),
-                                [&](const auto& source) { return source.get() == segment.source; }))
-                    newPlan->segments.push_back(segment);
+            for (const auto* segments : {&track.segments, &track.underneath})
+                for (const auto& segment : *segments)
+                    if (std::any_of(newPlan->sources.begin(), newPlan->sources.end(), [&](const auto& source) {
+                            return source.get() == segment.source;
+                        }))
+                        newPlan->segments.push_back(segment);
     }
 
     const std::scoped_lock planning(planLock);

@@ -115,7 +115,17 @@ public:
     /** withPlugins false: the project's plugins stay placeholders until allowed
         (allowPlugin(), allowAllPlugins()), for a plugin that crashes the app. */
     juce::Result openProject(const juce::File& file, bool withPlugins = true);
+    /** Keeps what the file held as a backup first (see keepBackup()), except for a
+        co-op copy, which saves itself often. */
     juce::Result saveProject(const juce::File& file);
+    /** The project as a recovery copy holds it: with what each plugin holds now,
+        without changing the open project. */
+    [[nodiscard]] juce::String makeRecoveryText() const;
+    /** Opens a recovery copy of originalFile (empty: never saved) as unsaved
+        changes to it. */
+    juce::Result openRecovered(const juce::String& text, const juce::File& originalFile,
+                               bool withPlugins = true);
+    [[nodiscard]] bool isCollaborating() const noexcept { return collaboration != nullptr; }
     [[nodiscard]] juce::File getProjectFile() const { return projectFile; }
     [[nodiscard]] bool hasUnsavedChanges() const noexcept { return unsavedChanges; }
 
@@ -335,9 +345,15 @@ public:
     /** Writes the MIDI tracks to a standard MIDI file of type 0 or 1. */
     juce::Result exportMidi(const juce::File& file, int type) const;
 
+    /** Whether importing these needs the project saved first: an MP3 is converted to a
+        WAV in the project's "Audio" folder. */
+    [[nodiscard]] bool needsProjectFolder(const juce::Array<juce::File>& files) const;
+
     /** Adds audio files as clips starting at position: one file onto an existing
         track if ontoTrack is given, otherwise one new track per file (named after
-        it). One undo step. Returns the new clips' ids. */
+        it). One undo step. MP3 files are converted first (see needsProjectFolder()); one
+        that cannot be is left out, with the reason in takeEditProblem(). Returns the new
+        clips' ids. */
     std::vector<model::ObjectId> importAudio(const juce::Array<juce::File>& files,
                                              model::Ticks position,
                                              std::optional<model::ObjectId> ontoTrack = {});
@@ -346,6 +362,26 @@ public:
     void moveClip(model::ObjectId clipId, model::ObjectId toTrackId, model::Ticks position);
     void setClipBounds(model::ObjectId clipId, const model::ClipBounds& bounds);
     void deleteClips(const std::vector<model::ObjectId>& clipIds);
+    /** An audio clip's gain and fades (see model::Clip); part of a gesture if one is on. */
+    void setClipGain(model::ObjectId clipId, double gain);
+    void setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::Ticks fadeOut);
+    /** Crossfades where the audio clips given overlap others of their track in part: the
+        one on top fades over the whole overlap. A clip inside another is left as it is.
+        One undo step; false if there is nothing to crossfade. */
+    bool crossfadeClips(const std::vector<model::ObjectId>& clipIds);
+    /** Splits those of the clips that the position is inside: one undo step. Returns
+        the new right-hand clips. */
+    std::vector<model::ObjectId> splitClips(const std::vector<model::ObjectId>& clipIds,
+                                            model::Ticks position);
+    /** Remembers the clips as they are, with their places relative to the earliest,
+        for pasteClips(). Kept until another project is opened. */
+    void copyClips(const std::vector<model::ObjectId>& clipIds);
+    [[nodiscard]] bool canPasteClips() const noexcept { return !clipboard.empty(); }
+    /** Pastes the copied clips with the earliest at position, one undo step: clips of
+        one track go to targetTrack if it is of their kind, else each to the track it
+        came from (a new one if that is gone). Returns the new clips. */
+    std::vector<model::ObjectId> pasteClips(model::Ticks position,
+                                            std::optional<model::ObjectId> targetTrack);
 
     /** Copies each clip right after itself on its track (at its end), on top. One
         undo step. Returns the copies' ids, in order. */
@@ -557,6 +593,9 @@ private:
     [[nodiscard]] static model::EditScope scopeOf(const ChainOwner& owner);
     [[nodiscard]] std::vector<model::EditScope> scopesOfClips(const std::vector<model::ObjectId>& clipIds) const;
     [[nodiscard]] std::vector<model::EditScope> scopesOfEffect(model::ObjectId effectId) const;
+    /** The file a clip can play for this one: itself, or a WAV converted from it into
+        folder. Empty, with editProblem, if it cannot be converted. */
+    juce::File clipFileFor(const juce::File& file, const juce::File& folder);
     void importLater(const juce::Array<juce::File>& files, model::Ticks position,
                      std::optional<model::ObjectId> ontoTrack);
     void loadSampleLater(model::ObjectId effectId, const juce::String& key, const juce::File& file);
@@ -573,6 +612,17 @@ private:
     void replaceProject(model::Project newProject);
     void addRecording(const RecordingOutcome& outcome);
     void copyRecordingsTo(const juce::File& newProjectDirectory);
+    /** The journal's recordings that exist and that no clip uses, to be offered. */
+    void offerJournalRecordings();
+    struct CopiedClip
+    {
+        juce::ValueTree state;
+        model::Ticks offsetFromFirst = 0;
+        model::ObjectId trackId = 0;
+        bool midi = false;
+    };
+    std::vector<CopiedClip> clipboard;
+
     void writeJournal();
     void leaveProject();
     void requestAllSources();

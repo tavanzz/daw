@@ -1358,6 +1358,63 @@ Modules with one-way dependencies:
   until they answer, file loads block in `open()`. Test from a session with audio
   copied outside those folders.
 
+- Work kept safe (Phase 10), `controller/ProjectSafety`: `saveProject()` first copies
+  what the file held into `Backups/<name> <date>.micin` next to it (the last 10; not for
+  co-op copies, which save every 30 s). A backup opens as a new, unsaved project, its
+  paths read from the project's folder. `ProjectRecovery` writes a recovery copy of the
+  open project into the settings' `Recovery/` 60 s after unsaved changes appear (not while
+  recording nor in co-op), with the plugins' states of that moment and without touching
+  the project; it is removed as soon as nothing is unsaved and on a clean quit. Each run
+  holds an inter-process lock on its copy: one nobody holds is offered at the next start
+  (Recover / Delete / Not Now), and recovering opens it as unsaved changes to its file.
+
+- Splitting and the clipboard (Phase 10): `Track::splitClip()` puts the rest just above
+  the clip (a MIDI note crossing the cut ends there). `flattenClips()` joins pieces that
+  meet and go on with the same audio into one segment, and `buildArrangement()` places
+  pieces with the same file and origin (position - offset) from the same origin sample,
+  so a split clip plays bit for bit as before. `Session::copyClips()` / `pasteClips()`
+  keep an app clipboard (emptied with the project); notes use
+  `controller::copiedNotes()` / `pastedNotes()`, kept by the piano roll. S splits at the
+  playhead, Cmd+X/C/V.
+
+- Clip gain and fades (Phase 10, format version 7, network protocol 2): an audio clip has
+  a gain (linear, 0 to +24 dB) and a fade in and out in ticks, linear, written only when
+  not neutral. `ClipSegment` carries them with the clip's own edges (a covered clip's
+  segment may start mid-fade); the 5 ms edge fade is left out where the clip's own fade
+  starts, and a neutral clip is mixed sample for sample as before. A split gives each half
+  the fade of its own end.
+
+- Fades and gain in the timeline (Phase 10): `TrackLanes` draws a selected audio clip's
+  fade handles at its top corners and its gain tag (dB) at the bottom left, both dragged
+  (one gesture each, a double-click on the tag is 0 dB); the waveform is scaled by both.
+
+- Crossfades (Phase 10): a clip's own fade over another clip of its track is a crossfade,
+  an exception to "the clip on top hides what it covers": `flattenClips()` makes it
+  constant power (sine) and puts what lies below it, fading the other way (cosine), in
+  `ArrangementTrack::underneath`, which the mixer adds to the segments and the streaming
+  plan covers. A neutral clip still hides what it covers. `Session::crossfadeClips()`
+  (Alt+Cmd+F) sets the fades of clips that overlap in part.
+
+- FLAC and MP3 (Phase 10, `engine/io/AudioFormats`): clips stream WAV, AIFF and FLAC,
+  all exact in length and seeking; samples also load MP3 whole. An imported MP3 is
+  converted (`convertToWav()`, 32-bit float at its rate, its length counted frame by frame
+  (`countMp3Samples()`, since JUCE only guesses it without a VBR header), on the message thread) into the
+  project's `Audio/` folder, or one's own folder in co-op, so a project never saved is
+  saved first (`Session::needsProjectFolder()`). The encoder's leading silence stays.
+
+- FLAC and stems (Phase 10): an export is WAV or FLAC (16 or 24 bits). Stems are a file
+  per heard track and per fed bus in a new "<name> stems" folder, without the master's
+  effects (its fader stays), all as long as the mix with its tail
+  (`BounceSettings::silentAfter`): a track stem has no sends, a bus stem only the tracks
+  sending to it, with `ArrangementTrack::toMix` off. Each render starts effects and
+  plugins afresh (`EffectInstance::restart()`).
+
+- MP3 export (Phase 10): the `lame` program next to the app (`cmake/Lame.cmake`: LAME 4.1
+  from its sources, our `config.h`; LGPL, never linked) encodes a temporary float WAV
+  (`engine/io/Mp3Encoder`), at a constant 128 to 320 kbit/s, 44.1 or 48 kHz. Its licence
+  ships in `Licences/LAME/`, its source archive with every release; without the program
+  the choice is greyed out.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2493,3 +2550,41 @@ Phase 9 decisions (agreed before starting):
   to the copy (version 7 with a migration only if that proves necessary).
 - Accounts and server access are the user's: the Hetzner account and server, making the
   image's package public on GitHub, handing out the server link (`docs/SERVER.md`).
+
+Phase 10 (in review): work kept safe, clip editing, export. A recovery copy written
+while working and backups of earlier saves; splitting, cutting, copying and pasting
+clips and notes; clip gain, fades and crossfades; MP3 and FLAC import; FLAC, stem and
+MP3 export. Out of scope: track reordering and colours, groups, sidechain, normalise,
+reverse, consolidate, loop recording.
+
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. Recovery copy: written every 60 s while there are changes, offered after a crash
+- [x] 2. Backups of earlier saves in `Backups/`
+- [x] 3. Split clips at the playhead; a split clip sounds bit for bit as before
+- [x] 4. Cut, copy and paste clips and notes
+- [x] 5. Clip gain and fades: project format 7, network protocol 2, engine
+- [x] 6. Clip gain and fades in the desktop UI
+- [x] 7. Crossfades between overlapping clips
+- [x] 8. MP3 and FLAC import
+- [x] 9. FLAC export
+- [x] 10. Stem export
+- [x] 11. MP3 export
+- [x] 12. UI tests in every theme, documents, listening tests, version 0.10.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 144 to 153), waiting for the user
+
+Phase 10 decisions (agreed before starting):
+
+- `phase-10` starts from `phase-9` and merges after it.
+- The recovery copy is a file of its own: the user's project changes only on Save. None
+  while recording (the takes have their journal) nor for co-op copies (they save
+  themselves). Projects never saved have one too.
+- Backups: the last 10.
+- A MIDI note crossing a split is cut at the split.
+- Clip gain: silence to +24 dB.
+- Crossfades: constant power, one shape.
+- MP3 import is converted to WAV in the project's folder (the project is saved first).
+- Stems: a file per track and per bus, without the master's effects, all the same length.
+- MP3 export: 320 kbps by default (128, 192, 256, 320), 44.1 or 48 kHz, written by a
+  separate `lame` program shipped with the app (LGPL: never linked), with its licence
+  and sources.
+- Shortcuts: S split, Cmd+X/C/V.

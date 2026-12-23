@@ -123,7 +123,7 @@ TEST_CASE("The file format is exactly the documented JSON", "[model][file]")
     // and add a migration, then update this text.
     const auto expected = R"({
   "format": "daw-project",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "project": {
     "tempo": 128.0,
     "timeSignature": {

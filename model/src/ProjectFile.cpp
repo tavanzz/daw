@@ -46,6 +46,9 @@ constexpr const char* clips = "clips";
 constexpr const char* audioFile = "audioFile";
 constexpr const char* position = "position";
 constexpr const char* offset = "offset";
+constexpr const char* gain = "gain";
+constexpr const char* fadeIn = "fadeIn";
+constexpr const char* fadeOut = "fadeOut";
 constexpr const char* length = "length";
 constexpr const char* input = "input";
 constexpr const char* channel = "channel";
@@ -279,11 +282,18 @@ juce::var migrateVersion5To6(juce::var root)
     return root;
 }
 
+// Version 7 (Phase 10) adds "gain", "fadeIn" and "fadeOut" to audio clips, left out at
+// their neutral values: nothing to change.
+juce::var migrateVersion6To7(juce::var root)
+{
+    return root;
+}
+
 // The migration chain of this build: entry i upgrades format version i + 1 to i + 2.
 // When the format changes, bump currentFormatVersion and append a migration.
 constexpr std::array<FormatMigration, currentFormatVersion - 1> migrations{
     migrateVersion1To2, migrateVersion2To3, migrateVersion3To4, migrateVersion4To5,
-    migrateVersion5To6};
+    migrateVersion5To6, migrateVersion6To7};
 static_assert(migrations.size() + 1 == static_cast<std::size_t>(currentFormatVersion));
 
 LoadedProject failure(int fileFormatVersion, const juce::String& message)
@@ -371,6 +381,12 @@ juce::var clipToJson(const Clip& clip, const juce::File& projectDirectory)
         });
         if (const auto length = clip.getLength())
             object.getDynamicObject()->setProperty(json::length, *length);
+        if (clip.getGain() != 1.0)
+            object.getDynamicObject()->setProperty(json::gain, clip.getGain());
+        if (clip.getFadeIn() > 0)
+            object.getDynamicObject()->setProperty(json::fadeIn, clip.getFadeIn());
+        if (clip.getFadeOut() > 0)
+            object.getDynamicObject()->setProperty(json::fadeOut, clip.getFadeOut());
         return object;
     }
 
@@ -1235,6 +1251,21 @@ LoadedProject detail::fromJson(const juce::String& text, const juce::File& proje
 
             auto clip = track.addClip(
                 detail::fileForPath(audioFile.toString(), projectDirectory), bounds);
+
+            const auto& gain = clipJson[json::gain];
+            const auto fadeIn = readInteger(clipJson, json::fadeIn, 0);
+            const auto fadeOut = readInteger(clipJson, json::fadeOut, 0);
+            if (!(gain.isVoid() || gain.isDouble() || gain.isInt() || gain.isInt64()) || !fadeIn
+                || !fadeOut)
+                return damaged(*version, "a clip's gain or fades are not valid");
+            // Neutral values are left out, as when the clip was made.
+            if (!gain.isVoid() && static_cast<double>(gain) != 1.0)
+                clip.setGain(static_cast<double>(gain));
+            if (*fadeIn > 0)
+                clip.setFadeIn(*fadeIn);
+            if (*fadeOut > 0)
+                clip.setFadeOut(*fadeOut);
+
             juce::ValueTree(clip.getState())
                 .setProperty(ids::id, acceptId(clipJson, usedIds), nullptr);
         }

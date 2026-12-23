@@ -1,5 +1,7 @@
 #pragma once
 
+#include "daw/model/MidiClip.h"
+
 #include "daw/controller/CoopSession.h"
 #include "daw/controller/NoteEditing.h"
 #include "daw/controller/PianoRollViewport.h"
@@ -9,6 +11,8 @@
 
 #include <memory>
 #include <optional>
+
+#include <vector>
 
 namespace daw::ui::desktop
 {
@@ -59,6 +63,11 @@ public:
     void selectAll();
     void deleteSelection();
     void duplicateSelection();
+    void copySelection();
+    void cutSelection();
+    /** At the playhead if the clip shows it, else at the clip's start. */
+    void paste();
+    [[nodiscard]] bool canPaste() const noexcept { return !copied.empty(); }
     [[nodiscard]] bool hasSelection() const noexcept;
 
     /** The co-op session whose others the notes show (null: none). */
@@ -114,6 +123,8 @@ private:
     juce::TextButton lanesButton{"Lanes"};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoRoll)
+
+    std::vector<model::Note> copied; // the notes clipboard
 };
 
 } // namespace daw::ui::desktop

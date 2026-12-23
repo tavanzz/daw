@@ -151,7 +151,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/deps
-          key: deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/Lame.cmake') }}
 
       - name: Update key
         uses: ./.github/actions/update-key
@@ -296,7 +296,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/deps
-          key: deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/Lame.cmake') }}
 
       - name: Update key
         uses: ./.github/actions/update-key
@@ -321,7 +321,7 @@ jobs:
         run: |
           artefacts=build/release/app/daw_app_artefacts/Release
           mkdir -p stage symbols
-          cp "$artefacts/$APP.exe" "$artefacts/$APP Plugin Scanner.exe" stage/
+          cp "$artefacts/$APP.exe" "$artefacts/$APP Plugin Scanner.exe" "$artefacts/lame.exe" stage/
           cp -R "$artefacts/Licences" stage/Licences
           find build/release -name '*.pdb' \( -name "$APP*.pdb" -o -name 'daw_app*.pdb' -o -name 'daw_plugin_scanner*.pdb' \) -exec cp {} symbols/ \;
           (cd symbols && 7z a -tzip "../$APP-${{ needs.prepare.outputs.version }}-Windows-symbols.zip" . > /dev/null)
@@ -442,7 +442,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/deps
-          key: deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/Lame.cmake') }}
 
       - name: Update key
         uses: ./.github/actions/update-key
@@ -467,7 +467,7 @@ jobs:
         run: |
           artefacts=build/release/app/daw_app_artefacts/Release
           mkdir -p stage symbols
-          cp "$artefacts/$APP" "$artefacts/$APP Plugin Scanner" stage/
+          cp "$artefacts/$APP" "$artefacts/$APP Plugin Scanner" "$artefacts/lame" stage/
           cp -R "$artefacts/Licences" stage/Licences
           for program in "$APP" "$APP Plugin Scanner"; do
             objcopy --only-keep-debug "stage/$program" "symbols/$program.debug"
@@ -615,11 +615,14 @@ jobs:
           mkdir -p release
           cp artifacts/macos/dist/*.dmg artifacts/windows/dist/*.exe artifacts/linux/dist/*.AppImage release/
           cp artifacts/*/*-symbols.zip release/
+          # LAME is under the LGPL: its sources go out with every release (cmake/Lame.cmake).
+          curl -sSL -o release/lame-4.1.tar.gz https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz
+          echo "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11  release/lame-4.1.tar.gz" | sha256sum -c
           chmod +x artifacts/linux/build/release/tools/daw_update_tool
           python3 tools/make_update_payload.py "$version" "$tag" artifacts/release-notes/notes.md release > payload.json
           artifacts/linux/build/release/tools/daw_update_tool sign payload.json "$RUNNER_TEMP/update-key.txt" release/update.json
           artifacts/linux/build/release/tools/daw_update_tool verify release/update.json "${{ needs.prepare.outputs.public_key }}"
-          (cd release && sha256sum -- *.dmg *.exe *.AppImage *-symbols.zip update.json > SHA256SUMS.txt)
+          (cd release && sha256sum -- *.dmg *.exe *.AppImage *-symbols.zip *.tar.gz update.json > SHA256SUMS.txt)
           cat release/SHA256SUMS.txt
 
       - name: Debug symbols to Sentry

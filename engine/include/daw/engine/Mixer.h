@@ -279,6 +279,7 @@ private:
     juce::AudioBuffer<float> scratch;      // one track at a time
     juce::AudioBuffer<float> inputScratch; // its input, while crossfading
     juce::AudioBuffer<float> oldClips;     // its previous clips, while crossfading
+    juce::AudioBuffer<float> underScratch; // what a crossfading clip lets through
     juce::AudioBuffer<float> sendScratch;  // one send at a time
     std::vector<float> gainScratch;
     std::vector<float> leftGains;      // per sample, while automated

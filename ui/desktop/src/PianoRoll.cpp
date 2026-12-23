@@ -1232,6 +1232,32 @@ void PianoRoll::deleteSelection()
     repaint();
 }
 
+void PianoRoll::copySelection()
+{
+    if (state->clipId == 0 || state->selection.empty())
+        return;
+    copied = controller::copiedNotes(state->notes(), state->selection);
+}
+
+void PianoRoll::cutSelection()
+{
+    copySelection();
+    deleteSelection();
+}
+
+void PianoRoll::paste()
+{
+    if (state->clipId == 0 || copied.empty())
+        return;
+    const auto frame = state->frame();
+    const auto playhead = state->session.getPlayhead();
+    const auto at = playhead >= frame.start && playhead < frame.end ? playhead : frame.start;
+    const auto result = controller::pastedNotes(state->notes(), copied, frame.toContent(at));
+    state->selection = result.selection;
+    state->setNotes(result.notes, "Paste Notes");
+    repaint();
+}
+
 void PianoRoll::duplicateSelection()
 {
     if (state->clipId == 0 || state->selection.empty())

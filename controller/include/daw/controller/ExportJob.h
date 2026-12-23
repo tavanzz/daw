@@ -2,6 +2,7 @@
 
 #include "daw/engine/fx/EffectInstance.h"
 #include "daw/engine/io/Bounce.h"
+#include "daw/engine/io/Mp3Encoder.h"
 #include "daw/model/Clip.h"
 
 #include <juce_data_structures/juce_data_structures.h>
@@ -24,7 +25,20 @@ struct ExportSettings
         loopRegion    ///< the loop region (the whole project if it is empty)
     };
 
+    enum class Format
+    {
+        wav,
+        flac,
+        mp3 ///< at 44.1 or 48 kHz; bitsPerSample and dither are not used
+    };
+
     juce::File file;
+    Format format = Format::wav;
+    /** A file per track and per bus instead of the mix, without the master's effects, all
+        of one length, in a new folder named after file. */
+    bool stems = false;
+    int mp3Bitrate = 320; ///< kbit/s (engine::io::mp3Bitrates)
+    juce::File mp3Encoder; ///< the "lame" program; empty: the one next to the app
     double sampleRate = 48000.0;
     int bitsPerSample = 24; ///< 16, 24 or 32 (float)
     bool dither = false;
@@ -38,7 +52,7 @@ inline constexpr double exportSampleRates[] = {44100.0, 48000.0, 88200.0, 96000.
 inline constexpr int exportBitDepths[] = {16, 24, 32};
 
 /**
-    Exports a project to a WAV file away from the message thread.
+    Exports a project to audio files away from the message thread.
 
     The constructor (message thread) takes a copy of the project and fresh instances
     of its plugins (Session::makeExportPlugins(): the state each plugin holds now,
@@ -56,15 +70,25 @@ public:
 
     [[nodiscard]] const ExportSettings& getSettings() const noexcept { return settings; }
 
+    /** What run() wrote: the file, or the folder of the stems. */
+    [[nodiscard]] juce::File getWrittenTo() const { return writtenTo; }
+
     /** Plugins left out of the export: missing here, or they did not load. */
     [[nodiscard]] const juce::StringArray& getMissingPlugins() const noexcept { return missingPlugins; }
 
 private:
+    [[nodiscard]] juce::String extension() const;
+    /** Renders to bounce.file, through a temporary WAV for an MP3. */
+    [[nodiscard]] engine::io::BounceResult write(const engine::Arrangement& arrangement,
+                                                 const engine::io::BounceSettings& bounce,
+                                                 const std::function<bool(double)>& keepGoing) const;
+
     juce::ValueTree projectState; // a copy: only run()'s thread touches it
     ExportSettings settings;
     // Plugins of their own, loaded and given their state by the constructor.
     std::map<model::ObjectId, std::shared_ptr<engine::fx::EffectInstance>> plugins;
     juce::StringArray missingPlugins;
+    juce::File writtenTo;
 };
 
 } // namespace daw::controller

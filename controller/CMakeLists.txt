@@ -22,6 +22,7 @@ add_library(daw_controller STATIC
     src/PluginLibrary.cpp
     src/PluginLoads.cpp
     src/PluginScanner.cpp
+    src/ProjectSafety.cpp
     src/RecordingController.cpp
     src/RecordingJournal.cpp
     src/SampleCache.cpp

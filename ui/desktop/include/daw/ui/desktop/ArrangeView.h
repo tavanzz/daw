@@ -53,9 +53,20 @@ public:
 
     /** Copies the selected clips right after themselves. */
     void duplicateSelection();
+    /** Splits the selected clips the playhead is inside. */
+    void splitSelection();
+    /** Crossfades the selected clips where they overlap others. */
+    void crossfadeSelection();
+    void copySelection();
+    void cutSelection();
+    /** Pastes at the playhead, onto the selected clip's track if they fit there. */
+    void paste();
 
     /** A MIDI clip to open in the piano roll (double-clicked). */
     std::function<void(model::ObjectId clipId)> onOpenClip;
+    /** Dropped files that need the project saved before they can be imported. */
+    std::function<void(juce::Array<juce::File>, model::Ticks, std::optional<model::ObjectId>)>
+        onImportAfterSave;
 
     /** An effect or instrument dropped from the plugin browser was added (to open its
         editor). */

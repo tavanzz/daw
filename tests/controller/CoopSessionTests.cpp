@@ -456,7 +456,13 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     CHECK(guest.coop->takeNotices().joinIntoString(" ").contains("Ann is recording"));
 
     host.session.stop();
-    for (int wait = 0; wait < 300 && (host.session.isRecording() || host.session.hasEditsWaitingForFiles()); ++wait)
+    // The writer and the hashing take real time, and nothing says "waiting" between the stop
+    // and the take becoming a clip: wait for the clip itself, where it must end up. Build
+    // machines can be slow, hence the generous bound.
+    for (int wait = 0; wait < 20000
+                       && (guest.session.getProject().getTrack(0).getNumClips() < 2
+                           || host.session.hasEditsWaitingForFiles());
+         ++wait)
     {
         shared.world.run(0.05);
         juce::Thread::sleep(1);

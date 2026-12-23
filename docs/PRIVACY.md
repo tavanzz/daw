@@ -79,6 +79,9 @@ only.
   (the audio device it opened, plugins it scanned, errors it showed, the names of the
   project files it opened and saved) to help find out what went wrong. Help > Open Log
   Folder shows them. They are never sent: you can send one yourself if you want help.
+- **Copies of your work**: while a project has unsaved changes, a recovery copy of it in the
+  settings folder's `Recovery`, removed once saved or on a normal quit; and, next to each saved
+  project, `Backups` with what its last 10 saves replaced.
 - **Crash reports**: the `Crashes` folder inside the log folder, the last 20, in the
   readable form described above, whether or not they were sent.
 

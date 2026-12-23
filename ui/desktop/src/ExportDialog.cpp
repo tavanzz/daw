@@ -10,6 +10,19 @@ namespace daw::ui::desktop
 namespace
 {
 
+// The format box's ids are the bit depth, plus this for FLAC.
+constexpr int flacIds = 100;
+// And MP3s' are the bit rate plus this.
+constexpr int mp3Ids = 1000;
+
+juce::String extensionFor(const controller::ExportSettings& settings)
+{
+    using Format = controller::ExportSettings::Format;
+    if (settings.format == Format::mp3)
+        return ".mp3";
+    return settings.format == Format::flac ? ".flac" : ".wav";
+}
+
 // Runs an export on its own thread behind a progress window, then reports.
 class ExportProgress final : public juce::ThreadWithProgressWindow
 {
@@ -49,13 +62,15 @@ public:
         else
         {
             const double seconds = static_cast<double>(result.samplesWritten) / settings.sampleRate;
-            const auto format = settings.bitsPerSample == 32
-                                    ? juce::String("32-bit float")
-                                    : juce::String(settings.bitsPerSample) + "-bit";
+            const auto format =
+                settings.format == controller::ExportSettings::Format::mp3
+                    ? "MP3 " + juce::String(settings.mp3Bitrate) + " kbit/s"
+                : settings.bitsPerSample == 32 ? juce::String("32-bit float")
+                                               : juce::String(settings.bitsPerSample) + "-bit";
             const auto peak = result.peak > 0.0f
                                   ? juce::String(20.0 * std::log10(result.peak), 1) + " dBFS"
                                   : juce::String("silence");
-            text << settings.file.getFullPathName() << "\n" << juce::String(seconds, 2)
+            text << job.getWrittenTo().getFullPathName() << "\n" << juce::String(seconds, 2)
                  << " s at " << juce::String(settings.sampleRate / 1000.0, 1) << " kHz, "
                  << format << ". Peak " << peak << ".";
 
@@ -63,7 +78,10 @@ public:
             {
                 icon = juce::MessageBoxIconType::WarningIcon;
                 text << "\n\nThe mix goes over 0 dBFS: ";
-                if (settings.bitsPerSample == 32)
+                if (settings.format == controller::ExportSettings::Format::mp3)
+                    text << "an MP3 of it distorts when played. Lower the master volume and "
+                            "export again.";
+                else if (settings.bitsPerSample == 32)
                     text << "the float file keeps it, but it will clip when played or "
                             "converted.";
                 else
@@ -116,9 +134,23 @@ ExportDialog::ExportDialog(controller::Session& sessionToExport)
     bitsBox.addItem("WAV 16-bit", 16);
     bitsBox.addItem("WAV 24-bit", 24);
     bitsBox.addItem("WAV 32-bit float", 32);
+    bitsBox.addItem("FLAC 16-bit", flacIds + 16);
+    bitsBox.addItem("FLAC 24-bit", flacIds + 24);
+    const bool encoder = engine::io::defaultMp3Encoder().existsAsFile();
+    for (const int rate : engine::io::mp3Bitrates)
+    {
+        bitsBox.addItem("MP3 " + juce::String(rate) + " kbit/s", mp3Ids + rate);
+        bitsBox.setItemEnabled(mp3Ids + rate, encoder);
+    }
     bitsBox.setSelectedId(24, juce::dontSendNotification);
     bitsBox.onChange = [this] {
-        const bool sixteen = bitsBox.getSelectedId() == 16;
+        const bool mp3 = bitsBox.getSelectedId() > mp3Ids;
+        // MP3 files hold 44.1 and 48 kHz only.
+        for (int item = 3; item <= static_cast<int>(std::size(controller::exportSampleRates)); ++item)
+            rateBox.setItemEnabled(item, !mp3);
+        if (mp3 && rateBox.getSelectedId() > 2)
+            rateBox.setSelectedId(2, juce::dontSendNotification);
+        const bool sixteen = !mp3 && bitsBox.getSelectedId() % flacIds == 16;
         ditherButton.setEnabled(sixteen);
         ditherButton.setToggleState(sixteen, juce::dontSendNotification);
     };
@@ -134,13 +166,16 @@ ExportDialog::ExportDialog(controller::Session& sessionToExport)
     tailButton.setToggleState(true, juce::dontSendNotification);
     tailButton.setTooltip("Goes on after the end until the reverbs and echoes have died away");
     addAndMakeVisible(tailButton);
+    stemsButton.setTooltip("A file for each track and bus, without the master's effects, all of "
+                           "one length, in a folder of their own");
+    addAndMakeVisible(stemsButton);
     addAndMakeVisible(exportButton);
     addAndMakeVisible(cancelButton);
 
     exportButton.onClick = [this] { chooseFileAndExport(); };
     cancelButton.onClick = [this] { closeWindow(); };
 
-    setSize(380, 244);
+    setSize(380, 278);
 }
 
 ExportDialog::~ExportDialog() = default;
@@ -165,7 +200,16 @@ controller::ExportSettings ExportDialog::chosenSettings() const
     using Range = controller::ExportSettings::Range;
     settings.range = rangeBox.getSelectedId() == 2 ? Range::loopRegion : Range::wholeProject;
     settings.sampleRate = controller::exportSampleRates[rateBox.getSelectedId() - 1];
-    settings.bitsPerSample = bitsBox.getSelectedId();
+    settings.bitsPerSample = bitsBox.getSelectedId() % flacIds;
+    if (bitsBox.getSelectedId() > mp3Ids)
+    {
+        settings.format = controller::ExportSettings::Format::mp3;
+        settings.mp3Bitrate = bitsBox.getSelectedId() - mp3Ids;
+        settings.bitsPerSample = 32;
+    }
+    else if (bitsBox.getSelectedId() > flacIds)
+        settings.format = controller::ExportSettings::Format::flac;
+    settings.stems = stemsButton.getToggleState();
     settings.dither = settings.bitsPerSample == 16 && ditherButton.getToggleState();
     settings.includeTail = tailButton.getToggleState();
     return settings;
@@ -173,23 +217,24 @@ controller::ExportSettings ExportDialog::chosenSettings() const
 
 void ExportDialog::chooseFileAndExport()
 {
+    const auto extension = extensionFor(chosenSettings());
     const auto projectFile = session.getProjectFile();
     const auto suggested = projectFile != juce::File()
-                               ? projectFile.withFileExtension(".wav")
+                               ? projectFile.withFileExtension(extension)
                                : juce::File::getSpecialLocation(juce::File::userMusicDirectory)
-                                     .getChildFile("Mix.wav");
+                                     .getChildFile("Mix" + extension);
 
-    fileChooser = std::make_unique<juce::FileChooser>("Export the mix", suggested, "*.wav");
+    fileChooser = std::make_unique<juce::FileChooser>("Export the mix", suggested, "*" + extension);
     fileChooser->launchAsync(juce::FileBrowserComponent::saveMode |
                                  juce::FileBrowserComponent::canSelectFiles |
                                  juce::FileBrowserComponent::warnAboutOverwriting,
-                             [this](const juce::FileChooser& chooser) {
+                             [this, extension](const juce::FileChooser& chooser) {
                                  auto file = chooser.getResult();
                                  if (file == juce::File())
                                      return;
 
                                  auto settings = chosenSettings();
-                                 settings.file = file.withFileExtension(".wav");
+                                 settings.file = file.withFileExtension(extension);
                                  (new ExportProgress(session, settings))->launchThread();
                                  closeWindow();
                              });
@@ -225,6 +270,9 @@ void ExportDialog::resized()
     line = row();
     line.removeFromLeft(100);
     tailButton.setBounds(line);
+    line = row();
+    line.removeFromLeft(100);
+    stemsButton.setBounds(line);
 
     auto buttons = area.removeFromBottom(28);
     exportButton.setBounds(buttons.removeFromRight(100));

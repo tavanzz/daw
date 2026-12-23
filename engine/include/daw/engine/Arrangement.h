@@ -28,6 +28,22 @@ struct ClipSegment
     int fadeInLength = 0;        ///< samples fading in from start (on cut edges only)
     int fadeOutLength = 0;       ///< samples fading out before end (on cut edges only)
 
+    // The clip's own gain and fades. The fades are measured from the clip's edges,
+    // which a segment may not reach (another clip covers them).
+    float gain = 1.0f;
+    juce::int64 clipStart = 0;   ///< where the fade in starts
+    juce::int64 clipFadeIn = 0;  ///< its length in samples
+    juce::int64 clipEnd = 0;     ///< where the fade out ends
+    juce::int64 clipFadeOut = 0; ///< its length in samples
+    bool equalPowerIn = false;   ///< the fade in crossfades from what is below: constant power
+    bool equalPowerOut = false;  ///< and the fade out into it
+
+    // A piece heard below a crossfading clip (ArrangementTrack::underneath) also follows
+    // that clip's fade, turned over: cos where the clip's own gain is sin.
+    juce::int64 underStart = 0;  ///< where the fade above starts (or ends, if underFadesIn)
+    juce::int64 underLength = 0; ///< its length in samples; 0 for an ordinary segment
+    bool underFadesIn = false;   ///< under a fade out: this comes up as that one goes
+
     bool operator==(const ClipSegment&) const = default;
 };
 
@@ -169,7 +185,10 @@ struct ArrangementTrack
     float leftGain = 1.0f; ///< volume × pan law, 0 when the track is not heard
     float rightGain = 1.0f;
     GainAutomation automation;
+    bool toMix = true; ///< false: heard only through its sends (a bus stem)
     std::vector<ClipSegment> segments; ///< sorted by start, never overlapping
+    /** What is heard below crossfading clips, added to the segments. */
+    std::vector<ClipSegment> underneath;
 
     /** Effects on the track, before its fader. */
     EffectChain inserts;
@@ -260,6 +279,9 @@ struct ClipPlacement
     juce::int64 start = 0;
     juce::int64 end = 0;
     juce::int64 sourceStart = 0;
+    float gain = 1.0f;
+    juce::int64 fadeIn = 0;  ///< the clip's own fade from start, in samples
+    juce::int64 fadeOut = 0; ///< and to end
 };
 
 /** Length of the fade on clip edges that cut into the audio. */
@@ -273,9 +295,15 @@ inline constexpr double clipEdgeFadeSeconds = 0.005;
     is heard, sorted by start. Edges that cut into the audio (where a clip was
     trimmed, or where another clip covers it) get a fade of fadeLength samples; the
     natural start and end of a file never do, so an untrimmed file plays exactly as
-    it is. Message thread: allocates.
+    it is. Pieces that meet and go on with the same audio (a split clip) are one
+    segment, with no fades between them.
+
+    With underneath, a clip's own fade over another clip is a crossfade: it becomes
+    constant power and the clip below, returned there, fades the other way.
+    Message thread: allocates.
 */
 [[nodiscard]] std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips,
-                                                    int fadeLength);
+                                                    int fadeLength,
+                                                    std::vector<ClipSegment>* underneath = nullptr);
 
 } // namespace daw::engine

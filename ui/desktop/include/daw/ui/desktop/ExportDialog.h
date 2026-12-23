@@ -11,8 +11,8 @@ namespace daw::ui::desktop
 {
 
 /**
-    The export dialog: range (whole project or loop region), sample rate, bit depth
-    and dither. Export asks for the file, then writes it on a background thread with
+    The export dialog: range (whole project or loop region), sample rate, format
+    (WAV, FLAC or MP3), dither and stems. Export asks for the file, then writes it on a background thread with
     a cancellable progress window, and reports the result (warning if the mix went
     over 0 dBFS).
 */
@@ -41,6 +41,7 @@ private:
     juce::ComboBox bitsBox;
     juce::ToggleButton ditherButton{"Dither (TPDF)"};
     juce::ToggleButton tailButton{"Include tail"};
+    juce::ToggleButton stemsButton{"Stems (a file per track)"};
     juce::TextButton exportButton{"Export..."};
     juce::TextButton cancelButton{"Cancel"};
     std::unique_ptr<juce::FileChooser> fileChooser;

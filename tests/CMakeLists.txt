@@ -24,6 +24,7 @@ add_executable(daw_tests
     net/NetTests.cpp
     server/ServerTests.cpp
     controller/ArrangementBuilderTests.cpp
+    controller/ClipEditingSessionTests.cpp
     controller/CoopSessionTests.cpp
     controller/AutomationEditingTests.cpp
     controller/EffectSessionTests.cpp
@@ -35,6 +36,7 @@ add_executable(daw_tests
     controller/PluginCatalogueTests.cpp
     controller/PluginLoadsTests.cpp
     controller/PluginScannerTests.cpp
+    controller/ProjectSafetyTests.cpp
     controller/PluginSessionTests.cpp
     controller/MetronomeTests.cpp
     controller/RecordingTests.cpp
@@ -109,9 +111,10 @@ endif()
 target_compile_definitions(daw_tests PRIVATE "DAW_TEST_PLUGINS_DIR=\"${DAW_TEST_PLUGINS_DIR}\"")
 # The scanner program (app/scanner): the tests run it, as the app does, to scan plugins
 # in a process of its own; they link none of the app's code.
-add_dependencies(daw_tests daw_plugin_scanner)
+add_dependencies(daw_tests daw_plugin_scanner daw_lame)
 target_compile_definitions(daw_tests PRIVATE
-    "DAW_PLUGIN_SCANNER=\"$<TARGET_FILE:daw_plugin_scanner>\"")
+    "DAW_PLUGIN_SCANNER=\"$<TARGET_FILE:daw_plugin_scanner>\""
+    "DAW_LAME=\"$<TARGET_FILE:daw_lame>\"")
 
 # A program that crashes on purpose, for the crash report tests.
 add_executable(daw_crash_probe support/CrashProbe.cpp)
@@ -129,6 +132,7 @@ add_executable(daw_ui_tests
     support/WindowManagerAtoms.cpp
     ui/AlertsTests.cpp
     ui/AnimationClockTests.cpp
+    ui/ClipEditingUiTests.cpp
     ui/CoopUiTests.cpp
     ui/HelpPanelsTests.cpp
     ui/MidiUiTests.cpp

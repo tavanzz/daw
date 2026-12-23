@@ -1,5 +1,7 @@
 #include "daw/ui/desktop/MainComponent.h"
 
+#include "daw/controller/ProjectSafety.h"
+
 #include "daw/model/FormatVersion.h"
 #include "daw/model/ProjectFile.h"
 #include "daw/services/BuildInfo.h"
@@ -24,7 +26,7 @@ namespace daw::ui::desktop
 namespace
 {
 constexpr int refreshRateHz = 60;
-constexpr const char* audioFilePatterns = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.mid;*.midi";
+constexpr const char* audioFilePatterns = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.mp3;*.mid;*.midi";
 } // namespace
 
 MainComponent::MainComponent(controller::Session& sessionToShow,
@@ -54,6 +56,10 @@ MainComponent::MainComponent(controller::Session& sessionToShow,
     addAndMakeVisible(mixerView);
     addChildComponent(pianoRoll);
     arrangeView.onOpenClip = [this](model::ObjectId clipId) { editClip(clipId); };
+    arrangeView.onImportAfterSave = [this](juce::Array<juce::File> files, model::Ticks position,
+                                           std::optional<model::ObjectId> ontoTrack) {
+        importAudioFiles(std::move(files), position, ontoTrack);
+    };
     arrangeView.onProblem = [this](const juce::String& title, const juce::String& message) {
         showError(title, message);
     };
@@ -92,7 +98,19 @@ void MainComponent::openFile(const juce::File& file)
     else if (file.hasFileExtension("mid;midi;smf"))
         session.importMidi(file, arrangeView.getInsertPosition());
     else
-        session.importAudio({file}, arrangeView.getInsertPosition());
+        importAudioFiles({file}, arrangeView.getInsertPosition(), std::nullopt);
+}
+
+void MainComponent::importAudioFiles(juce::Array<juce::File> files, model::Ticks position,
+                                     std::optional<model::ObjectId> ontoTrack)
+{
+    const auto import = [this, files, position, ontoTrack] {
+        session.importAudio(files, position, ontoTrack);
+    };
+    if (session.needsProjectFolder(files))
+        saveThen(import);
+    else
+        import();
 }
 
 void MainComponent::showForReview(const juce::StringArray& what)
@@ -816,6 +834,67 @@ void MainComponent::showPluginBrowser(bool shouldShow)
     commandManager.commandStatusChanged();
 }
 
+void MainComponent::offerProjectRecovery(controller::ProjectRecovery& recovery, bool withPlugins,
+                                         std::function<void()> declined)
+{
+    const auto copies = recovery.findAbandoned();
+    if (copies.empty())
+    {
+        if (declined)
+            declined();
+        return;
+    }
+
+    const auto copy = copies.front();
+    const auto name = copy.projectFile == juce::File()
+                          ? juce::String("A project never saved")
+                          : "\"" + copy.projectFile.getFileName() + "\"";
+    const auto options =
+        juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+            .withTitle("Recover unsaved work?")
+            .withMessage(name + " had changes that were not saved when the app quit unexpectedly "
+                                "(copy of " +
+                         copy.savedAt.formatted("%d %B, %H:%M") +
+                         "). Recovering does not touch the saved file until you save.")
+            .withButton("Recover")
+            .withButton("Delete")
+            .withButton("Not Now")
+            .withAssociatedComponent(this);
+
+    showAlert(options, [safe = juce::Component::SafePointer<MainComponent>(this), &recovery, copy,
+                        withPlugins, declined](int button) {
+        if (safe == nullptr)
+            return;
+        auto& self = *safe;
+        if (button == 1)
+        {
+            controller::ProjectRecovery::remove(copy);
+            self.offerProjectRecovery(recovery, withPlugins, declined);
+        }
+        else if (button == 0)
+        {
+            self.effectEditors.closeAll();
+            const auto result = self.session.openRecovered(copy.project, copy.projectFile, withPlugins);
+            if (result.failed())
+            {
+                self.showError("Could not recover the project", result.getErrorMessage());
+                return;
+            }
+            // The abandoned copy goes once this run has its own.
+            if (recovery.writeNow(self.session))
+                controller::ProjectRecovery::remove(copy);
+            self.arrangeView.zoomToFit();
+            self.offerRecovery();
+            self.unavailableCheck = 3;
+        }
+        else if (declined)
+        {
+            declined();
+        }
+    });
+}
+
 void MainComponent::offerRecovery()
 {
     const auto count = static_cast<int>(session.getRecoverableRecordings().size());
@@ -877,7 +956,8 @@ void MainComponent::chooseAudioToImport()
                                                        ", which this version does not keep.");
                                  }
                                  if (!audio.isEmpty())
-                                     session.importAudio(audio, arrangeView.getInsertPosition());
+                                     importAudioFiles(audio, arrangeView.getInsertPosition(),
+                                                      std::nullopt);
                              });
 }
 
@@ -1015,7 +1095,8 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                        openLogFolder, showAbout, checkForUpdates, toggleCheckAtLaunch,
                        toggleIncludePreReleases, toggleCrashReports, showPrivacy, coopHost, coopJoin,
                        coopShowSession, coopCopyInvite, coopPlayForEveryone, coopStopForEveryone,
-                       coopToggleFollow, coopLeave, coopClose});
+                       coopToggleFollow, coopLeave, coopClose, splitClips,
+                       cutSelection, copySelection, pasteClipboard, crossfadeClips});
 
     const auto numThemes = static_cast<int>(themes.getLibrary().getThemes().size());
     for (int index = 0; index < std::min(numThemes, lastTheme - firstTheme + 1); ++index)
@@ -1051,7 +1132,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
         break;
     case importAudio:
         result.setInfo("Import Audio or MIDI...",
-                       "Adds WAV, AIFF or MIDI files on new tracks, at the playhead",
+                       "Adds WAV, AIFF, FLAC, MP3 or MIDI files on new tracks, at the playhead",
                        "File", 0);
         result.addDefaultKeypress('i', command);
         break;
@@ -1181,6 +1262,31 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
                        "Edit", 0);
         result.addDefaultKeypress('d', command);
         result.setActive(arrangeView.hasSelection() || pianoRoll.hasSelection());
+        break;
+    case splitClips:
+        result.setInfo("Split at Playhead", "Splits the selected clips where the playhead is", "Edit", 0);
+        result.addDefaultKeypress('s', 0);
+        result.setActive(arrangeView.hasSelection());
+        break;
+    case crossfadeClips:
+        result.setInfo("Crossfade", "Crossfades the selected clips where they overlap", "Edit", 0);
+        result.addDefaultKeypress('f', command | juce::ModifierKeys::altModifier);
+        result.setActive(arrangeView.hasSelection());
+        break;
+    case cutSelection:
+        result.setInfo("Cut", "Cuts the selected clips (or notes)", "Edit", 0);
+        result.addDefaultKeypress('x', command);
+        result.setActive(arrangeView.hasSelection() || pianoRoll.hasSelection());
+        break;
+    case copySelection:
+        result.setInfo("Copy", "Copies the selected clips (or notes)", "Edit", 0);
+        result.addDefaultKeypress('c', command);
+        result.setActive(arrangeView.hasSelection() || pianoRoll.hasSelection());
+        break;
+    case pasteClipboard:
+        result.setInfo("Paste", "Pastes at the playhead", "Edit", 0);
+        result.addDefaultKeypress('v', command);
+        result.setActive(session.canPasteClips() || pianoRoll.canPaste());
         break;
     case togglePianoRoll:
         result.setInfo("Piano Roll", "Shows or hides the piano roll (double-click a MIDI clip)",
@@ -1337,6 +1443,10 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case newMidiTrack:
     case duplicate:
     case deleteSelection:
+    case splitClips:
+    case crossfadeClips:
+    case cutSelection:
+    case pasteClipboard:
         if (recording)
             result.setActive(false);
         break;
@@ -1387,6 +1497,31 @@ bool MainComponent::perform(const InvocationInfo& info)
             pianoRoll.duplicateSelection();
         else
             arrangeView.duplicateSelection();
+        break;
+    case splitClips:
+        arrangeView.splitSelection();
+        break;
+    case crossfadeClips:
+        arrangeView.crossfadeSelection();
+        break;
+    case cutSelection:
+        if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))
+            pianoRoll.cutSelection();
+        else
+            arrangeView.cutSelection();
+        break;
+    case copySelection:
+        if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))
+            pianoRoll.copySelection();
+        else
+            arrangeView.copySelection();
+        commandManager.commandStatusChanged(); // there is something to paste now
+        break;
+    case pasteClipboard:
+        if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))
+            pianoRoll.paste();
+        else
+            arrangeView.paste();
         break;
     case togglePianoRoll:
         showPianoRoll(!(mixerVisible && showingPianoRoll));

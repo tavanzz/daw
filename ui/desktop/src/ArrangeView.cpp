@@ -107,6 +107,11 @@ ArrangeView::ArrangeView(controller::Session& session)
     , trackArea(std::make_unique<TrackArea>(state))
 {
     state.onViewChanged = [this] { viewChanged(); };
+    state.onImportAfterSave = [this](juce::Array<juce::File> files, model::Ticks position,
+                                     std::optional<model::ObjectId> ontoTrack) {
+        if (onImportAfterSave)
+            onImportAfterSave(std::move(files), position, ontoTrack);
+    };
     state.onOpenClip = [this](model::ObjectId clipId) {
         if (onOpenClip)
             onOpenClip(clipId);
@@ -147,6 +152,44 @@ void ArrangeView::duplicateSelection()
         state.session.duplicateClips({state.selection.begin(), state.selection.end()});
     if (!copies.empty())
         state.selection = {copies.begin(), copies.end()};
+    trackArea->lanes.contentChanged();
+}
+
+void ArrangeView::splitSelection()
+{
+    const auto rest = state.session.splitClips({state.selection.begin(), state.selection.end()},
+                                               state.session.getPlayhead());
+    // Both sides stay selected.
+    state.selection.insert(rest.begin(), rest.end());
+    trackArea->lanes.contentChanged();
+}
+
+void ArrangeView::crossfadeSelection()
+{
+    state.session.crossfadeClips({state.selection.begin(), state.selection.end()});
+    trackArea->lanes.contentChanged();
+}
+
+void ArrangeView::copySelection()
+{
+    state.session.copyClips({state.selection.begin(), state.selection.end()});
+}
+
+void ArrangeView::cutSelection()
+{
+    copySelection();
+    deleteSelection();
+}
+
+void ArrangeView::paste()
+{
+    std::optional<model::ObjectId> target;
+    if (!state.selection.empty())
+        if (const auto location = state.session.getProject().findClip(*state.selection.begin()))
+            target = state.session.getProject().getTrack(location->trackIndex).getId();
+    const auto pasted = state.session.pasteClips(state.session.getPlayhead(), target);
+    if (!pasted.empty())
+        state.selection = {pasted.begin(), pasted.end()};
     trackArea->lanes.contentChanged();
 }
 

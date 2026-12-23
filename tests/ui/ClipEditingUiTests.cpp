@@ -1,0 +1,123 @@
+// The timeline's clip editing: fade handles, the gain tag and the split and clipboard
+// commands, in every theme.
+
+#include "daw/ui/desktop/MainComponent.h"
+#include "daw/ui/desktop/ThemedLookAndFeel.h"
+#include "daw/ui/desktop/TrackLanes.h"
+#include "support/TestAudioFiles.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <juce_audio_formats/juce_audio_formats.h>
+
+#include <cmath>
+
+using namespace daw;
+using ui::desktop::MainComponent;
+using ui::desktop::ThemeManager;
+using ui::desktop::TrackLanes;
+
+namespace
+{
+TrackLanes* findLanes(juce::Component& component)
+{
+    if (auto* lanes = dynamic_cast<TrackLanes*>(&component))
+        return lanes;
+    for (auto* child : component.getChildren())
+        if (auto* lanes = findLanes(*child))
+            return lanes;
+    return nullptr;
+}
+
+juce::MouseEvent mouseAt(juce::Component& target, juce::Point<float> down, juce::Point<float> now,
+                         bool dragged)
+{
+    const auto time = juce::Time::getCurrentTime();
+    return {juce::Desktop::getInstance().getMainMouseSource(), now,
+            juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::commandModifier * 0,
+            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &target, &target, time, down, time, 1, dragged};
+}
+
+void drag(juce::Component& target, juce::Point<float> from, juce::Point<float> to)
+{
+    target.mouseDown(mouseAt(target, from, from, false));
+    target.mouseDrag(mouseAt(target, from, to, true));
+    target.mouseUp(mouseAt(target, from, to, true));
+}
+
+void writeSnapshot(juce::Component& component, const juce::String& name)
+{
+    const auto folder = juce::SystemStats::getEnvironmentVariable("DAW_UI_SNAPSHOTS", {});
+    if (folder.isEmpty())
+        return;
+    const auto image = component.createComponentSnapshot(component.getLocalBounds(), true, 2.0f);
+    const auto file = juce::File(folder).getChildFile(name + ".png");
+    file.deleteFile();
+    juce::FileOutputStream stream(file);
+    juce::PNGImageFormat().writeImageToStream(image, stream);
+}
+} // namespace
+
+TEST_CASE("Fades and gain are dragged on the clip, one undo step each, in every theme", "[ui]")
+{
+    test::TemporaryDirectory directory;
+    const auto file = directory.file("noise.wav");
+    juce::AudioBuffer<float> samples(2, 48000 * 4);
+    juce::Random random(1);
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < samples.getNumSamples(); ++i)
+            samples.setSample(channel, i, random.nextFloat() - 0.5f);
+    REQUIRE(test::writeAudioFile(file, test::AudioFileType::wav, samples, 48000.0, 24, false));
+
+    engine::Engine engine;
+    engine.prepare(48000.0, 512);
+    controller::Session session{engine, {engine::io::DiskStreamer::Mode::manual}};
+    session.setSampleRate(48000.0);
+    const auto clips = session.importAudio({file}, 0);
+    REQUIRE(session.waitForLoads(30000));
+
+    ThemeManager themes{{}};
+    juce::AudioDeviceManager devices;
+    juce::ApplicationCommandManager commands;
+    MainComponent view(session, devices, commands, themes);
+    commands.registerAllCommandsForTarget(&view);
+    commands.setFirstCommandTarget(&view);
+    view.setSize(1200, 700);
+
+    auto* lanes = findLanes(view);
+    REQUIRE(lanes != nullptr);
+    auto& state = view.getArrangeViewForTesting().getStateForTesting();
+    state.selection = {clips[0]};
+
+    const auto clip = [&] { return session.getProject().getTrack(0).getClip(0); };
+    const auto x = [&](model::Ticks ticks) { return static_cast<float>(state.viewport.ticksToX(ticks)); };
+    const float handleY =
+        ui::desktop::ThemedLookAndFeel::get(*lanes).clipHeaderHeight() + 5.0f;
+    const auto end = *clip().getEnd();
+
+    drag(*lanes, {x(0) + 4.0f, handleY}, {x(model::ticksPerSecond) + 4.0f, handleY});
+    CHECK(clip().getFadeIn() > model::ticksPerSecond * 9 / 10);
+    CHECK(clip().getFadeIn() < model::ticksPerSecond * 11 / 10);
+    drag(*lanes, {x(end) - 4.0f, handleY}, {x(end - 2 * model::ticksPerSecond) - 4.0f, handleY});
+    CHECK(clip().getFadeOut() > model::ticksPerSecond * 19 / 10);
+    CHECK(clip().getPosition() == 0); // a handle never moves or trims the clip
+    CHECK(*clip().getEnd() == end);
+
+    // The tag sits at the bottom left: 24 pixels down are 6 dB less.
+    const float tagY = static_cast<float>(ui::desktop::ArrangeState::laneHeight) - 10.0f;
+    drag(*lanes, {x(0) + 30.0f, tagY}, {x(0) + 30.0f, tagY + 24.0f});
+    CHECK(std::abs(juce::Decibels::gainToDecibels(clip().getGain()) + 6.0) < 0.01);
+
+    for (const auto& theme : appearance::ThemeLibrary::builtIn().getThemes())
+    {
+        themes.setTheme(theme.id);
+        lanes->contentChanged();
+        writeSnapshot(view, "clip-fades-" + juce::String(theme.id));
+    }
+
+    CHECK(session.undo());
+    CHECK(clip().getGain() == 1.0);
+    CHECK(clip().getFadeOut() > 0);
+    CHECK(session.undo());
+    CHECK(session.undo());
+    CHECK(clip().getFadeIn() == 0);
+}

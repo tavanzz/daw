@@ -1,5 +1,8 @@
 #include "daw/controller/Session.h"
 
+#include "daw/engine/io/AudioFormats.h"
+#include "daw/controller/ProjectSafety.h"
+
 #include "daw/controller/ArrangementBuilder.h"
 #include "daw/controller/AutomationEditing.h"
 #include "daw/controller/MidiFiles.h"
@@ -10,6 +13,7 @@
 #include "daw/model/ProjectFile.h"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -171,29 +175,63 @@ void Session::newProject()
 
 juce::Result Session::openProject(const juce::File& file, bool withPlugins)
 {
-    auto loaded = model::loadProject(file);
+    // A backup is read as if it were in the project's own folder, and opens as a new,
+    // unsaved project: Save asks where.
+    const bool backup = isBackup(file);
+    auto loaded = backup ? model::fromJson(file.loadFileAsString(),
+                                           file.getParentDirectory().getParentDirectory())
+                         : model::loadProject(file);
     if (!loaded.succeeded())
-        return juce::Result::fail(loaded.error);
+        return juce::Result::fail(backup ? "Could not open \"" + file.getFileName() + "\": " + loaded.error
+                                         : loaded.error);
     if (pluginInstances != nullptr)
         pluginInstances->holdBackAll(!withPlugins);
 
     leaveProject();
     replaceProject(std::move(*loaded.project));
+    if (backup)
+    {
+        projectFile = juce::File();
+        unsavedChanges = true;
+        return juce::Result::ok();
+    }
     projectFile = file;
+    offerJournalRecordings();
+    return juce::Result::ok();
+}
 
+juce::Result Session::openRecovered(const juce::String& text, const juce::File& originalFile,
+                                    bool withPlugins)
+{
+    auto loaded = model::fromJson(text, originalFile.getParentDirectory());
+    if (!loaded.succeeded())
+        return juce::Result::fail("Could not recover the project: " + loaded.error);
+    if (pluginInstances != nullptr)
+        pluginInstances->holdBackAll(!withPlugins);
+
+    leaveProject();
+    replaceProject(std::move(*loaded.project));
+    projectFile = originalFile;
+    unsavedChanges = true;
+    if (projectFile != juce::File())
+        offerJournalRecordings();
+    return juce::Result::ok();
+}
+
+void Session::offerJournalRecordings()
+{
     // Recordings in the journal whose files exist and that no clip uses.
     std::set<juce::String> used;
     for (int t = 0; t < project.getNumTracks(); ++t)
         for (int c = 0; c < project.getTrack(t).getNumClips(); ++c)
             used.insert(project.getTrack(t).getClip(c).getAudioFile().getFullPathName());
 
-    for (const auto& entry : RecordingJournal::read(file.getParentDirectory()))
+    for (const auto& entry : RecordingJournal::read(projectFile.getParentDirectory()))
         if (entry.file.existsAsFile() && !used.contains(entry.file.getFullPathName()))
             recoverable.push_back(entry);
 
     journal = recoverable;
     writeJournal();
-    return juce::Result::ok();
 }
 
 void Session::leaveProject()
@@ -275,6 +313,9 @@ juce::Result Session::saveProject(const juce::File& file)
         target.getParentDirectory() != projectFile.getParentDirectory())
         copyRecordingsTo(target.getParentDirectory());
 
+    if (collaboration == nullptr && !keepBackup(target))
+        juce::Logger::writeToLog("Could not keep a backup of " + target.getFileName() + ".");
+
     const auto result = model::saveProject(project, target);
 
     if (result.wasOk())
@@ -343,6 +384,7 @@ void Session::replaceProject(model::Project newProject)
     undoManager.clearUndoHistory();
     inGesture = false;
     unsavedChanges = false;
+    clipboard.clear(); // its files belong to the project that goes
     sources.clear();
     instrumentSamples.clear();
     meters.clear();
@@ -546,10 +588,13 @@ void Session::importLater(const juce::Array<juce::File>& files, model::Ticks pos
     import.ontoTrack = ontoTrack;
     for (const auto& file : files)
     {
-        const auto copy = copyIntoOwnFolder(file);
+        const bool converting = engine::io::needsConversion(file);
+        const auto copy = converting ? clipFileFor(file, collaboration->getOwnFilesFolder())
+                                     : copyIntoOwnFolder(file);
         if (copy == juce::File())
         {
-            editProblem = "\"" + file.getFileName() + "\" could not be copied into the session's folder.";
+            if (!converting)
+                editProblem = "\"" + file.getFileName() + "\" could not be copied into the session's folder.";
             continue;
         }
         collaboration->addOwnFile(copy);
@@ -834,28 +879,66 @@ void Session::setMasterVolume(double gain)
     project.setMasterVolume(gain, &undoManager);
 }
 
+bool Session::needsProjectFolder(const juce::Array<juce::File>& files) const
+{
+    return collaboration == nullptr && projectFile == juce::File()
+           && std::any_of(files.begin(), files.end(),
+                          [](const juce::File& file) { return engine::io::needsConversion(file); });
+}
+
+juce::File Session::clipFileFor(const juce::File& file, const juce::File& folder)
+{
+    if (!engine::io::needsConversion(file))
+        return file;
+    const auto target =
+        folder.getNonexistentChildFile(file.getFileNameWithoutExtension(), ".wav", false);
+    if (const auto result = engine::io::convertToWav(file, target); result.failed())
+    {
+        editProblem = result.getErrorMessage();
+        return {};
+    }
+    return target;
+}
+
 std::vector<model::ObjectId> Session::importAudio(const juce::Array<juce::File>& files,
                                                   model::Ticks position,
                                                   std::optional<model::ObjectId> ontoTrack)
 {
     std::vector<model::ObjectId> clipIds;
-    if (files.isEmpty())
+
+    // Converted before the edit starts, so a failure leaves nothing behind.
+    juce::Array<juce::File> clipFiles;
+    if (collaboration != nullptr && !importingReadyFiles)
+        clipFiles = files; // importLater() converts into the copy's folder
+    else
+    {
+        if (needsProjectFolder(files))
+        {
+            editProblem = "Save the project first: an MP3 is converted into its folder.";
+            return clipIds;
+        }
+        const auto folder = projectFile.getParentDirectory().getChildFile(recordingsFolderName);
+        for (const auto& file : files)
+            if (const auto clipFile = clipFileFor(file, folder); clipFile != juce::File())
+                clipFiles.add(clipFile);
+    }
+    if (clipFiles.isEmpty())
         return clipIds;
 
-    const bool onExistingTrack = files.size() == 1 && ontoTrack &&
+    const bool onExistingTrack = clipFiles.size() == 1 && ontoTrack &&
                                  project.indexOfTrack(*ontoTrack) >= 0 &&
                                  !project.getTrack(project.indexOfTrack(*ontoTrack)).isMidi();
     if (collaboration != nullptr && !importingReadyFiles)
     {
-        // The files go into this participant's folder of the copy first, and in once hashed.
-        importLater(files, position, onExistingTrack ? ontoTrack : std::nullopt);
+        // The clipFiles go into this participant's folder of the copy first, and in once hashed.
+        importLater(clipFiles, position, onExistingTrack ? ontoTrack : std::nullopt);
         return clipIds;
     }
-    if (!startEdit(files.size() == 1 ? "Import Audio File" : "Import Audio Files",
+    if (!startEdit(clipFiles.size() == 1 ? "Import Audio File" : "Import Audio Files",
                    {onExistingTrack ? model::EditScope::track(*ontoTrack) : model::EditScope::project()}))
         return clipIds;
 
-    for (const auto& file : files)
+    for (const auto& file : clipFiles)
     {
         sources.request(file);
 
@@ -984,6 +1067,217 @@ void Session::deleteClips(const std::vector<model::ObjectId>& clipIds)
         started = true;
         project.removeClip(clipId, &undoManager);
     }
+}
+
+void Session::setClipGain(model::ObjectId clipId, double gain)
+{
+    const auto location = project.findClip(clipId);
+    if (!location)
+        return;
+    auto track = project.getTrack(location->trackIndex);
+    auto clip = track.getClip(location->clipIndex);
+    if (clip.isMidi() || clip.getGain() == std::clamp(gain, 0.0, model::Clip::maximumGain)
+        || !startEdit("Clip Gain", {model::EditScope::track(track.getId())}))
+        return;
+    clip.setGain(gain, &undoManager);
+}
+
+void Session::setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::Ticks fadeOut)
+{
+    const auto location = project.findClip(clipId);
+    if (!location)
+        return;
+    auto track = project.getTrack(location->trackIndex);
+    auto clip = track.getClip(location->clipIndex);
+    fadeIn = std::max(model::Ticks{0}, fadeIn);
+    fadeOut = std::max(model::Ticks{0}, fadeOut);
+    if (clip.isMidi() || (fadeIn == clip.getFadeIn() && fadeOut == clip.getFadeOut())
+        || !startEdit("Clip Fades", {model::EditScope::track(track.getId())}))
+        return;
+    if (fadeIn != clip.getFadeIn())
+        clip.setFadeIn(fadeIn, &undoManager);
+    if (fadeOut != clip.getFadeOut())
+        clip.setFadeOut(fadeOut, &undoManager);
+}
+
+bool Session::crossfadeClips(const std::vector<model::ObjectId>& clipIds)
+{
+    struct Change
+    {
+        model::ObjectId clipId = 0;
+        model::Ticks fadeIn = 0;
+        model::Ticks fadeOut = 0;
+    };
+    std::vector<Change> changes;
+    std::vector<model::ObjectId> changed;
+    const auto selected = [&clipIds](model::ObjectId id) {
+        return std::find(clipIds.begin(), clipIds.end(), id) != clipIds.end();
+    };
+
+    for (int t = 0; t < project.getNumTracks(); ++t)
+    {
+        const auto track = project.getTrack(t);
+        for (int above = 1; above < track.getNumClips(); ++above)
+        {
+            const auto top = track.getClip(above);
+            const auto topEnd = top.getEnd();
+            if (top.isMidi() || !topEnd)
+                continue;
+            Change change{top.getId(), top.getFadeIn(), top.getFadeOut()};
+            bool overlapping = false;
+            for (int below = 0; below < above; ++below)
+            {
+                const auto low = track.getClip(below);
+                const auto lowEnd = low.getEnd();
+                if (low.isMidi() || !lowEnd || (!selected(top.getId()) && !selected(low.getId())))
+                    continue;
+                // Only clips that overlap in part: one inside the other keeps its fades.
+                const auto topStart = top.getPosition();
+                const auto lowStart = low.getPosition();
+                if (lowStart < topStart && topStart < *lowEnd && *lowEnd < *topEnd)
+                {
+                    change.fadeIn = *lowEnd - topStart;
+                    overlapping = true;
+                }
+                if (topStart < lowStart && lowStart < *topEnd && *topEnd < *lowEnd)
+                {
+                    change.fadeOut = *topEnd - lowStart;
+                    overlapping = true;
+                }
+            }
+            if (overlapping)
+            {
+                changes.push_back(change);
+                changed.push_back(change.clipId);
+            }
+        }
+    }
+
+    if (changes.empty() || !startEdit("Crossfade", scopesOfClips(changed)))
+        return false;
+    for (const auto& change : changes)
+    {
+        const auto location = project.findClip(change.clipId);
+        auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
+        const auto length = clip.getLength().value_or(0);
+        const auto fadeIn = std::min(change.fadeIn, length);
+        clip.setFadeIn(fadeIn, &undoManager);
+        clip.setFadeOut(std::min(change.fadeOut, length - fadeIn), &undoManager);
+    }
+    return true;
+}
+
+std::vector<model::ObjectId> Session::splitClips(const std::vector<model::ObjectId>& clipIds,
+                                                 model::Ticks position)
+{
+    std::vector<model::ObjectId> rest;
+    std::vector<model::ObjectId> inside;
+    for (const auto clipId : clipIds)
+        if (const auto location = project.findClip(clipId))
+        {
+            const auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
+            const auto end = clip.getEnd();
+            if (end && position > clip.getPosition() && position < *end)
+                inside.push_back(clipId);
+        }
+    if (inside.empty()
+        || !startEdit(inside.size() == 1 ? "Split Clip" : "Split Clips", scopesOfClips(inside)))
+        return rest;
+
+    for (const auto clipId : inside)
+    {
+        const auto location = project.findClip(clipId);
+        if (auto second = project.getTrack(location->trackIndex)
+                              .splitClip(location->clipIndex, position, &undoManager))
+            rest.push_back(second->getId());
+    }
+    return rest;
+}
+
+void Session::copyClips(const std::vector<model::ObjectId>& clipIds)
+{
+    std::vector<CopiedClip> copied;
+    auto first = std::numeric_limits<model::Ticks>::max();
+    // In timeline stacking order, so overlapping clips paste as they lie.
+    for (int t = 0; t < project.getNumTracks(); ++t)
+    {
+        const auto track = project.getTrack(t);
+        for (int c = 0; c < track.getNumClips(); ++c)
+        {
+            const auto clip = track.getClip(c);
+            if (std::find(clipIds.begin(), clipIds.end(), clip.getId()) == clipIds.end())
+                continue;
+            copied.push_back({clip.getState().createCopy(), clip.getPosition(), track.getId(),
+                              clip.isMidi()});
+            first = std::min(first, clip.getPosition());
+        }
+    }
+    if (copied.empty())
+        return;
+    for (auto& clip : copied)
+        clip.offsetFromFirst -= first;
+    clipboard = std::move(copied);
+}
+
+std::vector<model::ObjectId> Session::pasteClips(model::Ticks position,
+                                                 std::optional<model::ObjectId> targetTrack)
+{
+    std::vector<model::ObjectId> pasted;
+    if (clipboard.empty())
+        return pasted;
+
+    const bool oneTrack = std::all_of(clipboard.begin(), clipboard.end(), [this](const CopiedClip& c) {
+        return c.trackId == clipboard.front().trackId;
+    });
+    const auto fits = [this](model::ObjectId trackId, bool midi) {
+        const int index = project.indexOfTrack(trackId);
+        return index >= 0 && project.getTrack(index).isMidi() == midi;
+    };
+
+    // Where each goes (0: a new track, one for all that came from the same track).
+    std::vector<model::ObjectId> targets;
+    std::vector<model::EditScope> scopes;
+    for (const auto& clip : clipboard)
+    {
+        model::ObjectId target = 0;
+        if (oneTrack && targetTrack && fits(*targetTrack, clip.midi))
+            target = *targetTrack;
+        else if (fits(clip.trackId, clip.midi))
+            target = clip.trackId;
+        targets.push_back(target);
+        scopes.push_back(target != 0 ? model::EditScope::track(target) : model::EditScope::project());
+    }
+    if (!startEdit(clipboard.size() == 1 ? "Paste Clip" : "Paste Clips", scopes))
+        return pasted;
+
+    std::map<model::ObjectId, model::ObjectId> newTracks; // by the track they came from
+    position = std::max(model::Ticks{0}, position);
+    for (std::size_t i = 0; i < clipboard.size(); ++i)
+    {
+        const auto& copy = clipboard[i];
+        auto target = targets[i];
+        if (target == 0)
+        {
+            auto& added = newTracks[copy.trackId];
+            if (added == 0)
+            {
+                const auto name = "Track " + juce::String(project.getNumTracks() + 1);
+                auto track = project.addTrack(
+                    name, copy.midi ? model::TrackKind::midi : model::TrackKind::audio, &undoManager);
+                if (copy.midi)
+                    track.setInstrument(defaultInstrument, {}, &undoManager);
+                added = track.getId();
+            }
+            target = added;
+        }
+        auto track = project.getTrack(project.indexOfTrack(target));
+        const model::Clip source{copy.state};
+        if (!copy.midi)
+            sources.request(source.getAudioFile());
+        pasted.push_back(
+            track.addCopyOf(source, position + copy.offsetFromFirst, &undoManager).getId());
+    }
+    return pasted;
 }
 
 std::vector<model::ObjectId> Session::duplicateClips(const std::vector<model::ObjectId>& clipIds)
@@ -2327,6 +2621,27 @@ void Session::keepPluginStates(const model::EffectList& effects)
 {
     for (int i = 0; i < effects.getNumEffects(); ++i)
         keepPluginState(effects.getEffect(i));
+}
+
+juce::String Session::makeRecoveryText() const
+{
+    model::Project copy(project.getState().createCopy());
+    if (pluginInstances != nullptr)
+    {
+        const auto find = [](auto&& self, juce::ValueTree tree, model::ObjectId wanted) -> juce::ValueTree {
+            static const juce::Identifier effectType("Effect");
+            if (tree.hasType(effectType) && model::Effect(tree).getId() == wanted)
+                return tree;
+            for (auto child : tree)
+                if (auto found = self(self, child, wanted); found.isValid())
+                    return found;
+            return {};
+        };
+        for (const auto& [effectId, plugin] : pluginInstances->getPlugins())
+            if (auto effect = find(find, copy.getState(), effectId); effect.isValid())
+                model::Effect(effect).setExtraState(plugin->getExtraState());
+    }
+    return model::toJson(copy, projectFile.getParentDirectory());
 }
 
 void Session::storePluginStates()

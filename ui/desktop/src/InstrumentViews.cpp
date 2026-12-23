@@ -16,11 +16,11 @@ namespace
 
 constexpr int headingHeight = 22;
 constexpr int sectionGap = 8;
-constexpr const char* sampleFilePatterns = "*.wav;*.wave;*.aif;*.aiff;*.aifc";
+constexpr const char* sampleFilePatterns = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.mp3";
 
 bool isSampleFile(const juce::File& file)
 {
-    return file.hasFileExtension("wav;wave;aif;aiff;aifc");
+    return file.hasFileExtension("wav;wave;aif;aiff;aifc;flac;mp3");
 }
 
 // A parameter's value as the model has it (its default when never set), in its units.
@@ -203,7 +203,7 @@ public:
         if (sample == nullptr || sample->getLength() == 0)
         {
             const auto text = shown.file == juce::File()
-                                  ? juce::String("Drop a WAV or AIFF file here, or Load...")
+                                  ? juce::String("Drop an audio file here, or Load...")
                                   : describeFile(session, shown.file);
             look.drawGraphLabel(g, text, area, juce::Justification::centred);
             return;

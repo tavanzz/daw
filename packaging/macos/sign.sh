@@ -29,7 +29,10 @@ sign() { # <path> <entitlements or empty>
 # Inside first: every helper program next to the app's executable.
 for program in "$app"/Contents/MacOS/*; do
     if [ "$(basename "$program")" != "$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")" ]; then
-        sign "$program" "$here/Scanner.entitlements"
+        # The MP3 encoder loads no plugins: it needs no entitlement.
+        entitlements="$here/Scanner.entitlements"
+        [ "$(basename "$program")" = lame ] && entitlements=""
+        sign "$program" "$entitlements"
     fi
 done
 sign "$app" "$here/App.entitlements"
