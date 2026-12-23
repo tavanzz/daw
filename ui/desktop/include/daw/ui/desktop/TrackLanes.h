@@ -72,7 +72,8 @@ private:
         endEdge,
         fadeIn,
         fadeOut,
-        gain
+        gain,
+        take
     };
 
     struct Hit
@@ -104,6 +105,11 @@ private:
     [[nodiscard]] juce::Rectangle<float> fadeHandle(juce::Rectangle<float> clipArea,
                                                     const model::Clip& clip, bool atStart) const;
     [[nodiscard]] juce::Rectangle<float> gainTag(juce::Rectangle<float> clipArea) const;
+    // "2/4" on a clip with takes, which opens the menu to choose one.
+    [[nodiscard]] juce::Rectangle<float> takeTag(juce::Rectangle<float> clipArea) const;
+    void drawTakeTag(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
+                     const ThemedLookAndFeel::ClipStyle& style) const;
+    void showTakeMenu(model::ObjectId clipId);
     void drawFades(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
                    const ThemedLookAndFeel::ClipStyle& style, bool selected) const;
 

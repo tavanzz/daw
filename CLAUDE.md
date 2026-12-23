@@ -1450,7 +1450,9 @@ Modules with one-way dependencies:
   `controller::layoutTakes()` makes it one clip a pass long whose `model::ClipTakes` are
   offsets into it (clip properties "takes" and "take"; audio and MIDI alike);
   `Clip::selectTake()` / `Session::setClipTake()` move the offset between them, keeping
-  trims and splits. The recovery journal keeps the pass length.
+  trims and splits. The recovery journal keeps the pass length. The lanes draw only the
+  pass in progress and tag a clip "2/4" (a menu; T and Shift+T); the piano roll's "select
+  all" and "quantise everything" keep to the notes of the take that plays.
 
 ## Project file format rules
 
@@ -2658,7 +2660,7 @@ Phase 11 decisions:
 - Audition plays through the output after the master, never exported or sent to co-op
   participants; not while recording or measuring latency.
 
-Phase 12 (in progress): loop recording with takes. Recording with Loop on goes round the
+Phase 12 (in review): loop recording with takes. Recording with Loop on goes round the
 loop; every pass is a take in one clip, and one of them plays. Audio and MIDI. Out of
 scope: comping (a clip made of parts of several takes), takes added to an older clip.
 
@@ -2666,8 +2668,9 @@ scope: comping (a clip made of parts of several takes), takes added to an older 
 - [x] 1. Engine: a recording that loops, its range frozen for the whole recording
 - [x] 2. Model: a clip's takes, project format 8, network protocol 3
 - [x] 3. Session and recovery journal: takes from a looped recording, choosing one
-- [ ] 4. Desktop UI: drawing while recording, the take tag and menu
-- [ ] 5. UI tests in every theme, documents, listening tests, version 0.12.0
+- [x] 4. Desktop UI: drawing while recording, the take tag and menu
+- [x] 5. UI tests in every theme, documents, listening tests, version 0.12.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 163 to 169), waiting for the user
 
 Phase 12 decisions:
 

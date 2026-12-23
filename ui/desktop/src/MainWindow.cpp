@@ -143,6 +143,8 @@ juce::PopupMenu MainWindow::getMenuForIndex(int menuIndex, const juce::String&)
         add(MainComponent::deleteSelection);
         add(MainComponent::splitClips);
         add(MainComponent::crossfadeClips);
+        add(MainComponent::nextTake);
+        add(MainComponent::previousTake);
         menu.addSeparator();
         add(MainComponent::quantiseNotes);
         break;

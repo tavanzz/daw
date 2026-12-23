@@ -122,6 +122,28 @@ struct PianoRoll::State
         return midi ? midi->getNotes() : std::vector<model::Note>{};
     }
 
+    [[nodiscard]] bool hasTakes() const
+    {
+        const auto midi = clip();
+        return midi && midi->getClip().getTakes().has_value();
+    }
+
+    /** The notes of the take that plays: those starting in what the clip shows. */
+    [[nodiscard]] controller::NoteIds notesOfThisTake() const
+    {
+        controller::NoteIds ids;
+        const auto midi = clip();
+        if (!midi)
+            return ids;
+        const auto shown = midi->getClip();
+        const auto from = shown.getOffset();
+        const auto to = from + shown.getLength().value_or(0);
+        for (const auto& note : midi->getNotes())
+            if (note.start >= from && note.start < to)
+                ids.insert(note.id);
+        return ids;
+    }
+
     [[nodiscard]] std::vector<model::ControllerEvent> controllerEvents(const model::ControllerType& type) const
     {
         const auto midi = clip();
@@ -1202,7 +1224,15 @@ void PianoRoll::quantise()
 {
     if (state->clipId == 0)
         return;
-    state->setNotes(controller::quantised(state->notes(), state->selection, state->frame(),
+    // With nothing selected, every note - but not those of takes that do not play.
+    auto chosen = state->selection;
+    if (chosen.empty() && state->hasTakes())
+    {
+        chosen = state->notesOfThisTake();
+        if (chosen.empty())
+            return;
+    }
+    state->setNotes(controller::quantised(state->notes(), chosen, state->frame(),
                                           state->session.getProject().getTempoMap(), state->quantise),
                     "Quantise");
 }
@@ -1218,8 +1248,11 @@ void PianoRoll::transpose(int semitones)
 void PianoRoll::selectAll()
 {
     state->selection.clear();
-    for (const auto& note : state->notes())
-        state->selection.insert(note.id);
+    if (state->hasTakes())
+        state->selection = state->notesOfThisTake();
+    else
+        for (const auto& note : state->notes())
+            state->selection.insert(note.id);
     repaint();
 }
 

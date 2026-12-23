@@ -434,3 +434,18 @@ open build/release/app/daw_app_artefacts/Release/MICINSTATION.app
 
 Anything else (a preview that does not stop, a preset that sounds different from when it was
 saved, a crash on a folder) is a bug: note the check number and what you did.
+
+## Phase 12 checks (loop recording with takes)
+
+Use headphones (a microphone near speakers would feed back). Set a loop of two bars by
+dragging on the ruler, press Loop, switch Click on and keep Punch off.
+
+| # | Do | You should hear / see |
+|---|----|------------------------|
+| 163 | Arm an audio track, record with Count on, and say "one", "two", "three" in three passes; stop early in the fourth. | It starts at the loop start after the count-in and goes round with no gap or click at the wrap. The clip is one loop long, tagged "3/4" (your "three"). |
+| 164 | Play, then T and Shift+T, or click the tag and choose. Cmd+Z. | Each take says its number, in time with the click; the fourth is cut off where you stopped. Undo goes back one choice. |
+| 165 | While it records, look at the track. | Only the pass in progress is drawn, named "(take N)". |
+| 166 | Arm a MIDI track instead, and play a different note in each of two passes. | Two takes, one note each; the piano roll shows the playing take's note, and Q changes only it. |
+| 167 | On a clip with takes: trim its start a little, split it at the playhead, and give each half a different take. | Each half plays its own take, in time. |
+| 168 | Record a looped take, do not save, force-quit (Cmd+Option+Esc), reopen and Recover. | The clip comes back with all its takes. |
+| 169 | Switch Loop off and record. | Recording runs straight on, as before. |

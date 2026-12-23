@@ -165,6 +165,19 @@ public:
     /** What the MIDI tracks have recorded so far, for drawing it as it comes. */
     [[nodiscard]] std::vector<RecordedMidiTake> getLiveMidiTakes() const;
 
+    /** A pass of the loop the recording in progress goes round, in samples; 0 if none. */
+    [[nodiscard]] juce::int64 getLiveLoopLength() const noexcept
+    {
+        return std::max(juce::int64{0}, request.loopEnd - request.loopStart);
+    }
+
+    /** Where the recording has got to on a timeline that runs on past the loop. */
+    [[nodiscard]] juce::int64 getLivePosition() const noexcept
+    {
+        const auto status = engine.getRecordingStatus();
+        return status.firstPosition + status.samplesCaptured;
+    }
+
     /** Where the clips of the recording in progress will start (the start, or the
         punch in), in samples. */
     [[nodiscard]] juce::int64 getLiveKeepStart() const noexcept

@@ -112,6 +112,10 @@ Phase 11 (v0.11.0): a browser of samples, kits and presets. Your own folders of 
 files, previewed and dragged in; presets of instruments, effects and plugins; a factory
 drum kit synthesised by the project.
 
+Phase 12 (v0.12.0): loop recording with takes. With Loop on, recording goes round the loop
+and every pass is a take in one clip. Projects are format 8 and co-op speaks protocol 3:
+everyone in a session needs the same version and the server must be updated too.
+
 ## Building
 
 ### Requirements
@@ -259,6 +263,11 @@ Samples and presets (B opens the browser):
 - Presets: the "Presets" button of an instrument, effect or plugin window saves what it
   holds under a name and loads it again (undoable). The browser's Presets page lists them
   all, with a factory drum kit and synth sounds: drag one onto a track or mixer slot.
+
+Takes: set a loop region, switch Loop on (Punch off) and record. It starts at the loop
+start and goes round until you stop; audio and MIDI tracks alike. The clip plays the last
+complete pass; its "3/4" tag opens the list, and T / Shift+T step through the takes of the
+selected clips (undoable).
 
 Effects, buses and automation:
 

@@ -53,6 +53,8 @@ public:
 
     /** Copies the selected clips right after themselves. */
     void duplicateSelection();
+    /** The selected clips with takes play the next (or the one before), going round. */
+    void stepTakes(int by);
     /** Splits the selected clips the playhead is inside. */
     void splitSelection();
     /** Crossfades the selected clips where they overlap others. */

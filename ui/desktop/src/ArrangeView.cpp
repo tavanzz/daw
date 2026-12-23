@@ -171,6 +171,21 @@ void ArrangeView::duplicateSelection()
     trackArea->lanes.contentChanged();
 }
 
+void ArrangeView::stepTakes(int by)
+{
+    for (const auto id : state.selection)
+        if (const auto location = state.session.getProject().findClip(id))
+            if (const auto takes = state.session.getProject()
+                                       .getTrack(location->trackIndex)
+                                       .getClip(location->clipIndex)
+                                       .getTakes())
+            {
+                const int count = static_cast<int>(takes->starts.size());
+                state.session.setClipTake(id, (takes->active + by % count + count) % count);
+            }
+    trackArea->lanes.contentChanged();
+}
+
 void ArrangeView::splitSelection()
 {
     const auto rest = state.session.splitClips({state.selection.begin(), state.selection.end()},
