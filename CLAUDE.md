@@ -1622,7 +1622,7 @@ probes it over TLS with the host link it made.
   `cmake/patches/README.md` in the same commit. Delete a patch the new version makes
   useless; otherwise make it again if it no longer applies (the configure says so), and
   check again what it is for (the JUCE patch: no microphone request at launch).
-- Don't implement later phases (multiple takes and comping, CLAP, plugin sandboxing,
+- Don't implement later phases (comping between takes, CLAP, plugin sandboxing,
   sidechain, MPE, MIDI clock, mobile, editing one track together in co-op,
   playing live together) beyond keeping the architecture ready for them.
 
@@ -2648,3 +2648,27 @@ Phase 11 decisions:
   with its samples copied beside it. Projects never refer to files inside the app.
 - Audition plays through the output after the master, never exported or sent to co-op
   participants; not while recording or measuring latency.
+
+Phase 12 (in progress): loop recording with takes. Recording with Loop on goes round the
+loop; every pass is a take in one clip, and one of them plays. Audio and MIDI. Out of
+scope: comping (a clip made of parts of several takes), takes added to an older clip.
+
+- [ ] 0. Plan (this list) and draft pull request
+- [ ] 1. Engine: a recording that loops, its range frozen for the whole recording
+- [ ] 2. Model: a clip's takes, project format 8, network protocol 3
+- [ ] 3. Session and recovery journal: takes from a looped recording, choosing one
+- [ ] 4. Desktop UI: drawing while recording, the take tag and menu
+- [ ] 5. UI tests in every theme, documents, listening tests, version 0.12.0
+
+Phase 12 decisions:
+
+- Loop on, punch off and a loop region: recording loops. With punch on it stays linear,
+  as before. (This replaces Phase 3's "recording is linear" for that case.)
+- A looped recording starts at the loop start, after the count-in if there is one.
+- One file per track (and one MIDI content), recorded straight through: a take is an
+  offset into it. Choosing a take moves the clip's offset by the distance between the
+  two, so trims and splits are kept; it is one undo step.
+- Stopped during the first pass: an ordinary clip. Otherwise the last complete pass is
+  chosen and a partial last pass is kept as a take too.
+- The range does not follow edits of the loop made while recording (by anyone).
+
