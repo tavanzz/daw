@@ -218,3 +218,54 @@ TEST_CASE("An export can include the effects' tails, and has nothing more withou
     CHECK(tail.getMagnitude(0, 4800 * 2, 4800) > 0.05f);                   // the echoes
     CHECK(tail.getMagnitude(0, tail.getNumSamples() - 100, 100) < 1e-3f); // dying away
 }
+
+TEST_CASE("A written pass replaces what it covered and leaves the rest", "[controller][automation][writing]")
+{
+    using daw::controller::WrittenSample;
+    using daw::controller::writtenPass;
+    constexpr auto second = ticksPerSecond;
+
+    juce::ValueTree state("Lane");
+    daw::model::AutomationLane lane(state);
+    lane.addPoint({0, 0.2, 0.0});
+    lane.addPoint({10 * second, 0.2, 0.0});
+
+    const auto apply = [](const std::vector<AutomationPointData>& points) {
+        juce::ValueTree tree("Lane");
+        daw::model::AutomationLane result(tree);
+        for (const auto& point : points)
+            result.addPoint(point);
+        return result;
+    };
+    const auto at = [](const daw::model::AutomationLane& curve, daw::model::Ticks position) {
+        return *daw::controller::automationValueAt(curve, position);
+    };
+
+    // A straight move from 0.5 to 0.9 over a second, then still for two.
+    std::vector<WrittenSample> samples;
+    for (int i = 0; i <= 60; ++i)
+        samples.push_back({2 * second + i * second / 60, 0.5 + 0.4 * i / 60.0});
+    const auto points = writtenPass(lane, samples, 5 * second, 0.0);
+    const auto written = apply(points);
+
+    CHECK_THAT(at(written, second), WithinAbs(0.2, 1e-6));
+    CHECK_THAT(at(written, 2 * second - 1), WithinAbs(0.2, 1e-6));
+    CHECK_THAT(at(written, 2 * second + second / 2), WithinAbs(0.7, 0.006));
+    CHECK_THAT(at(written, 4 * second), WithinAbs(0.9, 1e-6));
+    CHECK_THAT(at(written, 5 * second + daw::controller::writeReturnTime), WithinAbs(0.2, 1e-6));
+    CHECK_THAT(at(written, 8 * second), WithinAbs(0.2, 1e-6));
+    CHECK(points.size() <= 8); // the straight move is two points, not sixty
+
+    // Still hands between two moves stay flat.
+    const std::vector<WrittenSample> steps{{second, 0.3}, {3 * second, 0.8}};
+    const auto held = apply(writtenPass(lane, steps, 4 * second, 0.0));
+    CHECK_THAT(at(held, 2 * second), WithinAbs(0.3, 1e-6));
+    CHECK_THAT(at(held, 7 * second / 2), WithinAbs(0.8, 1e-6));
+
+    // An empty lane was at the target's own value, before and after.
+    juce::ValueTree emptyState("Lane");
+    const auto fresh = apply(writtenPass(daw::model::AutomationLane(emptyState), samples, 4 * second, 0.6));
+    CHECK_THAT(at(fresh, 0), WithinAbs(0.6, 1e-6));
+    CHECK_THAT(at(fresh, 3 * second + second / 2), WithinAbs(0.9, 1e-6));
+    CHECK_THAT(at(fresh, 9 * second), WithinAbs(0.6, 1e-6));
+}

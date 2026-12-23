@@ -4,6 +4,8 @@
 #include "daw/model/Automation.h"
 
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace daw::controller
 {
@@ -32,5 +34,29 @@ namespace daw::controller
     straight line's other side bends it that way, whichever way the segment goes. */
 [[nodiscard]] double bendForDrag(double startBend, double fromValue, double toValue,
                                  double delta);
+
+/** One value a hand gave a target while the song played. */
+struct WrittenSample
+{
+    model::Ticks position = 0;
+    double value = 0.0; ///< normalised
+};
+
+/** A gap between two changes longer than this is a hand that stayed still. */
+inline constexpr model::Ticks writeHoldGap = model::ticksPerSecond / 20;
+/** How long after a pass the curve is back at what it was. */
+inline constexpr model::Ticks writeReturnTime = model::ticksPerSecond / 50;
+/** Points closer to the line through their neighbours than this are left out. */
+inline constexpr double writeTolerance = 0.005;
+
+/**
+    The points of a lane after a pass wrote samples (in order, at least one) until end.
+    The pass replaces what lay from its first sample to end; the curve before and after
+    stays as it was (without points, at fallback, the target's own value). A still hand
+    holds its value, and the written points are thinned.
+*/
+[[nodiscard]] std::vector<model::AutomationPointData>
+writtenPass(const model::AutomationLane& lane, std::span<const WrittenSample> samples,
+            model::Ticks end, double fallback);
 
 } // namespace daw::controller
