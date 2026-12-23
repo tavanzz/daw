@@ -37,7 +37,7 @@ PluginCatalogue testCatalogue()
     PluginCatalogue catalogue;
     juce::AudioPluginFormatManager formats;
     juce::addHeadlessDefaultFormatsToManager(formats);
-    for (const auto* kind : {"Gain", "Latency", "Synth", "NaN"})
+    for (const auto* kind : {"Gain", "Latency", "Synth", "NaN", "Sidechain"})
     {
         const daw::controller::ScanItem item{"VST3", daw::test::testVst3(kind).getFullPathName()};
         auto outcome = daw::controller::scanItem(formats, item, {});
@@ -507,4 +507,62 @@ TEST_CASE("A plugin preset loads its state in place, keeps the automation and un
     CHECK(session.getEffect(gain)->getParameter(parameter).value_or(-1.0) == 0.75);
     session.redo();
     CHECK(plugin->getParameter(0) == 0.25f);
+}
+
+TEST_CASE("A plugin's sidechain hears the key track in playback and export",
+          "[controller][plugins][sidechain]")
+{
+    daw::test::TemporaryDirectory directory;
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto write = [&directory](const juce::String& name, float value) {
+        const auto file = directory.file(name);
+        juce::AudioBuffer<float> samples(2, 48000);
+        for (int channel = 0; channel < 2; ++channel)
+            juce::FloatVectorOperations::fill(samples.getWritePointer(channel), value, 48000);
+        REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate, 32, true));
+        return file;
+    };
+    session.importAudio({write("a.wav", 0.5f), write("b.wav", 0.25f)}, 0);
+    REQUIRE(session.waitForLoads(10000));
+    const auto keyed = session.getProject().getTrack(0).getId();
+    const auto key = session.getProject().getTrack(1).getId();
+    const auto effect = session.addPlugin({ChainOwner::Kind::track, keyed},
+                                          described(fixture.catalogue, "Sidechain"));
+    REQUIRE(effect != 0);
+    fixture.play(2);
+    REQUIRE(session.getPluginStatus(effect) == PluginStatus::ready);
+    CHECK(session.takesSidechain(effect));
+
+    // Without a source it hears its own track: 0.5 * 1.5, and the other track's 0.25.
+    session.play();
+    CHECK(fixture.play(8).back() == 1.0f);
+    session.stop();
+    session.stop();
+    fixture.play(2);
+
+    // Keyed: 0.5 + 0.25 / 2, and the other track.
+    session.setSidechain(effect, key);
+    session.update();
+    session.play();
+    CHECK(fixture.play(16).back() == 0.875f);
+    session.stop();
+    session.stop();
+    fixture.play(2);
+    CHECK(fixture.heapOperations == 0);
+
+    daw::controller::ExportSettings settings;
+    settings.file = directory.file("Keyed.wav");
+    settings.bitsPerSample = 32;
+    settings.sampleRate = sampleRate;
+    daw::controller::ExportJob job(session, settings);
+    REQUIRE(job.run().result.wasOk());
+    CHECK(job.getMissingPlugins().isEmpty());
+    juce::WavAudioFormat format;
+    const std::unique_ptr<juce::AudioFormatReader> reader(
+        format.createReaderFor(settings.file.createInputStream().release(), true));
+    REQUIRE(reader != nullptr);
+    juce::AudioBuffer<float> exported(2, static_cast<int>(reader->lengthInSamples));
+    reader->read(&exported, 0, exported.getNumSamples(), 0, true, true);
+    CHECK(exported.getSample(0, 24000) == 0.875f);
 }

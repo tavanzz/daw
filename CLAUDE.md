@@ -983,7 +983,8 @@ Modules with one-way dependencies:
   loop when they load; AUv3 answers later) that runs `runScannerProcess()`:
   `scanItem()` lists the item's plugins with JUCE's headless formats (for LV2 after
   reading the folders it is given), instantiates each once, sets up its layout
-  (`engine::plugins::setUpStereoLayout()`: main buses only, stereo in and out, else
+  (`engine::plugins::setUpStereoLayout()`: main buses, and an effect's second input as its
+  sidechain; stereo in and out, else
   mono in and stereo out, else mono; instruments without input first; MIDI effects
   and more than two channels refused) and writes the outcome as JSON into a result
   file of its own, last with "complete": true. A process that ends without it
@@ -2268,7 +2269,7 @@ Phase 7 decisions (agreed before starting):
   are saved but not undoable. No automation writing (not planned yet).
 - Layouts: tracks are stereo. Stereo to stereo, else mono to stereo, else mono to
   mono (mono input (L+R)/2, mono output on both channels); plugins needing more
-  than two main channels are refused; sidechain and extra outputs off; MIDI effects
+  than two main channels are refused; sidechain (until Phase 13) and extra outputs off; MIDI effects
   and plugins' MIDI output are not supported.
 - Exports use fresh instances with the state copied, prepared at the export rate in
   non-real-time mode; playback is untouched.
