@@ -166,6 +166,8 @@ void Engine::startPendingRecording() noexcept
     recorder.begin(*setup, streamPosition + recordingLatency);
     recordingTransport = true;
     transport.setLinear(true);
+    if (setup->loopEnd > setup->loopStart)
+        transport.setRecordingLoop(setup->loopStart, setup->loopEnd);
     transport.seek(setup->startPosition);
 
     if (setup->countInLength > 0)

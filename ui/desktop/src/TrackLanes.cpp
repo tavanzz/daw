@@ -16,6 +16,7 @@ namespace
 constexpr float edgeWidth = 6.0f;
 constexpr float handleSize = 9.0f;
 constexpr float gainTagWidth = 58.0f;
+constexpr float takeTagWidth = 34.0f;
 constexpr float gainTagHeight = 14.0f;
 constexpr double decibelsPerPixel = 0.25;
 constexpr double silentDecibels = -60.0;
@@ -353,6 +354,7 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
                               style);
         }
         look.drawClipOutline(g, bounds, style, state.selection.contains(clip.getId()));
+        drawTakeTag(g, bounds, clip, style);
         return;
     }
 
@@ -398,6 +400,54 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
     if (ready)
         drawFades(g, bounds, clip, style, selected);
     look.drawClipOutline(g, bounds, style, selected);
+    drawTakeTag(g, bounds, clip, style);
+}
+
+juce::Rectangle<float> TrackLanes::takeTag(juce::Rectangle<float> clipArea) const
+{
+    if (clipArea.getWidth() < 2.0f * takeTagWidth)
+        return {};
+    // Right of the name, kept in view.
+    const float right = std::min(clipArea.getRight(), static_cast<float>(getWidth())) - 2.0f;
+    return {std::max(clipArea.getX(), right - takeTagWidth), clipArea.getY() + 1.0f, takeTagWidth,
+            ThemedLookAndFeel::get(*this).clipHeaderHeight() - 2.0f};
+}
+
+void TrackLanes::drawTakeTag(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
+                             const ThemedLookAndFeel::ClipStyle& style) const
+{
+    const auto takes = clip.getTakes();
+    const auto tag = takeTag(bounds);
+    if (!takes || tag.isEmpty())
+        return;
+    g.setColour(style.header);
+    g.fillRect(tag);
+    ThemedLookAndFeel::get(*this).drawClipName(
+        g, tag.reduced(3.0f, 0.0f),
+        juce::String(takes->active + 1) + "/" + juce::String(static_cast<int>(takes->starts.size())), style);
+    g.setColour(style.waveform);
+    g.drawRect(tag, 1.0f);
+}
+
+void TrackLanes::showTakeMenu(model::ObjectId clipId)
+{
+    const auto location = state.session.getProject().findClip(clipId);
+    if (!location)
+        return;
+    const auto takes = state.session.getProject()
+                           .getTrack(location->trackIndex)
+                           .getClip(location->clipIndex)
+                           .getTakes();
+    if (!takes)
+        return;
+    juce::PopupMenu menu;
+    const juce::Component::SafePointer<TrackLanes> self(this);
+    for (int take = 0; take < static_cast<int>(takes->starts.size()); ++take)
+        menu.addItem("Take " + juce::String(take + 1), true, take == takes->active, [self, clipId, take] {
+            if (self != nullptr && self->state.session.setClipTake(clipId, take))
+                self->contentChanged();
+        });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
 }
 
 juce::Rectangle<float> TrackLanes::fadeHandle(juce::Rectangle<float> clipArea,
@@ -471,9 +521,13 @@ void TrackLanes::drawRecordings(juce::Graphics& g) const
     {
         const int trackIndex = project.indexOfTrack(take.trackId);
         const auto first = std::max(take.keepStart, take.firstPosition);
-        const auto end = take.firstPosition + take.length;
+        auto end = take.firstPosition + take.length;
         if (trackIndex < 0 || end <= first)
             continue;
+        // Going round a loop, only the pass in progress shows: passed is what came before.
+        const auto loopLength = state.session.getRecording().getLiveLoopLength();
+        const auto passed = loopLength > 0 ? (end - first) / loopLength * loopLength : juce::int64{0};
+        end -= passed;
 
         const auto x0 =
             static_cast<float>(state.viewport.ticksToX(model::samplesToTicks(first, rate)));
@@ -499,11 +553,10 @@ void TrackLanes::drawRecordings(juce::Graphics& g) const
             for (int x = std::max(0, static_cast<int>(area.getX()));
                  x < std::min(getWidth(), static_cast<int>(area.getRight()) + 1); ++x)
             {
-                const auto from =
-                    model::ticksToSamples(state.viewport.xToTicks(x), rate) - take.firstPosition;
+                const auto origin = take.firstPosition - passed;
+                const auto from = model::ticksToSamples(state.viewport.xToTicks(x), rate) - origin;
                 const auto to =
-                    std::max(from + 1, model::ticksToSamples(state.viewport.xToTicks(x + 1), rate) -
-                                           take.firstPosition);
+                    std::max(from + 1, model::ticksToSamples(state.viewport.xToTicks(x + 1), rate) - origin);
                 float low = 0.0f;
                 float high = 0.0f;
                 for (int channel = 0; channel < take.peaks->getNumChannels(); ++channel)
@@ -519,7 +572,10 @@ void TrackLanes::drawRecordings(juce::Graphics& g) const
         }
 
         look.drawClipName(g, bounds.withHeight(nameHeight).reduced(4.0f, 0.0f),
-                                 "Recording " + take.file.getFileNameWithoutExtension(), style);
+                                 "Recording " + take.file.getFileNameWithoutExtension()
+                                     + (loopLength > 0 ? " (take " + juce::String(passed / loopLength + 1) + ")"
+                                                       : juce::String()),
+                                 style);
         look.drawClipOutline(g, bounds, style, false);
 
         // Recording clips pulse (recordings repaint at every refresh: no frames needed).
@@ -535,11 +591,19 @@ void TrackLanes::drawRecordings(juce::Graphics& g) const
     const auto takes = recording.getLiveMidiTakes();
     if (takes.empty())
         return;
-    const auto now = std::max(playhead, model::Ticks{0});
+    const auto loopLength = recording.getLiveLoopLength();
     for (const auto& take : takes)
     {
         const int trackIndex = project.indexOfTrack(take.trackId);
-        const auto keepStart = model::samplesToTicks(recording.getLiveKeepStart(), rate);
+        const auto keptFrom = recording.getLiveKeepStart();
+        // Going round a loop, the pass in progress: its events moved back by the others.
+        const auto unwrapped = loopLength > 0 ? recording.getLivePosition() : juce::int64{0};
+        const auto passed = loopLength > 0 && unwrapped > keptFrom
+                                ? (unwrapped - keptFrom) / loopLength * loopLength
+                                : juce::int64{0};
+        const auto now = loopLength > 0 ? model::samplesToTicks(unwrapped - passed, rate)
+                                        : std::max(playhead, model::Ticks{0});
+        const auto keepStart = model::samplesToTicks(keptFrom, rate);
         if (trackIndex < 0 || now <= keepStart)
             continue;
         const auto x0 = static_cast<float>(state.viewport.ticksToX(keepStart));
@@ -550,13 +614,13 @@ void TrackLanes::drawRecordings(juce::Graphics& g) const
         const auto style = look.clipStyle(trackIndex, ClipState::recording, trackIndex);
 
         const auto content =
-            controller::midiTakeContent(take, model::ticksToSamples(now, rate), rate);
+            controller::midiTakeContent(take, model::ticksToSamples(now, rate) + passed, rate);
         juce::Graphics::ScopedSaveState saved(g);
         g.reduceClipRegion(bounds.toNearestInt());
         look.drawClipFrame(g, bounds, style);
         g.setColour(style.waveform);
         drawNotes(g, bounds.withTrimmedTop(nameHeight).reduced(0.0f, 2.0f), content.notes,
-                  model::samplesToTicks(take.firstPosition, rate), state.viewport);
+                  model::samplesToTicks(take.firstPosition - passed, rate), state.viewport);
         look.drawClipName(g, bounds.withHeight(nameHeight).reduced(4.0f, 0.0f), "Recording MIDI",
                           style);
         look.drawClipOutline(g, bounds, style, false);
@@ -633,6 +697,11 @@ std::optional<TrackLanes::Hit> TrackLanes::clipAt(juce::Point<float> point) cons
             continue;
 
         Hit hit{clip.getId(), trackIndex, Zone::body};
+        if (clip.getTakes() && takeTag(bounds).contains(point))
+        {
+            hit.zone = Zone::take;
+            return hit;
+        }
         if (!clip.isMidi() && clip.getLength().has_value())
         {
             // The handles and the tag come before the edges they sit on.
@@ -721,6 +790,8 @@ void TrackLanes::mouseMove(const juce::MouseEvent& event)
     auto shape = juce::MouseCursor::NormalCursor;
     if (hit && hit->zone == Zone::gain)
         shape = juce::MouseCursor::UpDownResizeCursor;
+    else if (hit && hit->zone == Zone::take)
+        shape = juce::MouseCursor::PointingHandCursor;
     else if (hit && hit->zone != Zone::body)
         shape = juce::MouseCursor::LeftRightResizeCursor;
     setMouseCursor(shape);
@@ -759,6 +830,13 @@ void TrackLanes::mouseDown(const juce::MouseEvent& event)
     else if (!state.selection.contains(hit->clipId))
     {
         state.selection = {hit->clipId};
+    }
+
+    if (hit->zone == Zone::take)
+    {
+        contentChanged();
+        showTakeMenu(hit->clipId);
+        return;
     }
 
     const auto location = state.session.getProject().findClip(hit->clipId);
@@ -828,6 +906,8 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
 
     switch (drag->hit.zone)
     {
+    case Zone::take:
+        break; // a click, not a drag
     case Zone::body:
     {
         const int lastTrack = project.getNumTracks() - 1;

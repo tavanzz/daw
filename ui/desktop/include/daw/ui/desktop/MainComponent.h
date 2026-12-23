@@ -113,7 +113,9 @@ public:
         cutSelection,
         copySelection,
         pasteClipboard,
-        crossfadeClips
+        crossfadeClips,
+        nextTake,
+        previousTake
     };
 
     /** pluginLibrary: the app's plugins (null: only the built-in effects). */

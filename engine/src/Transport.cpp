@@ -149,8 +149,10 @@ void Transport::render(TimelineRenderer& renderer, juce::AudioBuffer<float>& out
         // Arriving exactly at the loop end wraps; a position already past it (after a
         // seek) plays on to the end of the timeline.
         const juce::int64 end = getLoopEnd();
-        const juce::int64 limit = linear ? std::numeric_limits<juce::int64>::max()
-                                         : (looping && position <= end ? end : length);
+        const bool goesRound = recordingLoopEnd > recordingLoopStart;
+        const juce::int64 limit = goesRound ? recordingLoopEnd
+                                  : linear  ? std::numeric_limits<juce::int64>::max()
+                                            : (looping && position <= end ? end : length);
         if (position >= limit)
         {
             reachEnd();
@@ -216,6 +218,12 @@ void Transport::finishFadeOut() noexcept
 
 void Transport::reachEnd() noexcept
 {
+    if (recordingLoopEnd > recordingLoopStart)
+    {
+        position = recordingLoopStart;
+        return;
+    }
+
     const juce::int64 start = getLoopStart();
     if (looping && position == getLoopEnd() && getLoopEnd() > start)
     {

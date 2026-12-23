@@ -15,6 +15,7 @@
 #include "support/TestPlugins.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <functional>
 #include <memory>
@@ -442,7 +443,13 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     auto& guest = shared.guest;
     const auto track = firstTrack(host.session);
     REQUIRE(host.session.setTrackArmed(track, true)); // personal: the guest's stays off
-    shared.world.run(0.2);
+    const bool looped = GENERATE(false, true);
+    if (looped)
+    {
+        host.session.setLoopRange(0, model::ticksPerSecond / 5);
+        host.session.setLoopEnabled(true);
+    }
+    shared.world.run(looped ? 31.0 : 0.2); // setting the loop locks the project for a while
     CHECK_FALSE(guest.session.getProject().getTrack(0).isArmed());
 
     REQUIRE(host.session.record().wasOk());
@@ -473,6 +480,9 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     const auto take = guest.session.getProject().getTrack(0).getClip(1).getAudioFile();
     CHECK(take.isAChildOf(shared.guestFolder.file("Copy/Audio/1")));
     CHECK(take.existsAsFile());
+    const auto takes = guest.session.getProject().getTrack(0).getClip(1).getTakes();
+    CHECK(takes.has_value() == looped);
+    CHECK(takes == host.session.getProject().getTrack(0).getClip(1).getTakes());
     CHECK(guest.session.getProject().getTempoMap().getTempo() == 120.0);
     CHECK(host.heapOperations == 0);
 }

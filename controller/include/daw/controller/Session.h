@@ -385,6 +385,9 @@ public:
                                              model::Ticks position,
                                              std::optional<model::ObjectId> ontoTrack = {});
 
+    /** Plays another take of a clip recorded going round a loop (one undo step). */
+    bool setClipTake(model::ObjectId clipId, int take);
+
     /** Onto another track of the same kind only. */
     void moveClip(model::ObjectId clipId, model::ObjectId toTrackId, model::Ticks position);
     void setClipBounds(model::ObjectId clipId, const model::ClipBounds& bounds);

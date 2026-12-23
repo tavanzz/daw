@@ -1164,7 +1164,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                        toggleIncludePreReleases, toggleCrashReports, showPrivacy, coopHost, coopJoin,
                        coopShowSession, coopCopyInvite, coopPlayForEveryone, coopStopForEveryone,
                        coopToggleFollow, coopLeave, coopClose, splitClips,
-                       cutSelection, copySelection, pasteClipboard, crossfadeClips});
+                       cutSelection, copySelection, pasteClipboard, crossfadeClips, nextTake, previousTake});
 
     const auto numThemes = static_cast<int>(themes.getLibrary().getThemes().size());
     for (int index = 0; index < std::min(numThemes, lastTheme - firstTheme + 1); ++index)
@@ -1336,6 +1336,16 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
         result.addDefaultKeypress('s', 0);
         result.setActive(arrangeView.hasSelection());
         break;
+    case nextTake:
+    case previousTake:
+    {
+        const bool next = commandId == nextTake;
+        result.setInfo(next ? "Next Take" : "Previous Take",
+                       "Plays another take of the selected clips recorded going round the loop", "Edit", 0);
+        result.addDefaultKeypress('t', next ? juce::ModifierKeys() : juce::ModifierKeys::shiftModifier);
+        result.setActive(arrangeView.hasSelection());
+        break;
+    }
     case crossfadeClips:
         result.setInfo("Crossfade", "Crossfades the selected clips where they overlap", "Edit", 0);
         result.addDefaultKeypress('f', command | juce::ModifierKeys::altModifier);
@@ -1513,6 +1523,8 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case deleteSelection:
     case splitClips:
     case crossfadeClips:
+    case nextTake:
+    case previousTake:
     case cutSelection:
     case pasteClipboard:
         if (recording)
@@ -1571,6 +1583,10 @@ bool MainComponent::perform(const InvocationInfo& info)
         break;
     case crossfadeClips:
         arrangeView.crossfadeSelection();
+        break;
+    case nextTake:
+    case previousTake:
+        arrangeView.stepTakes(info.commandID == nextTake ? 1 : -1);
         break;
     case cutSelection:
         if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))

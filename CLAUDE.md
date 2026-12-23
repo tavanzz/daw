@@ -1444,6 +1444,16 @@ Modules with one-way dependencies:
   `addFromBrowser()`: an instrument preset on a track already playing that instrument loads
   in place). Effect and plugin editors have a Presets button (`PresetButton`).
 
+- Takes (Phase 12): with Loop on and punch off a recording goes round the loop
+  (`RecordingSetup::loopStart/End`, `Transport::setRecordingLoop()`, frozen at the start),
+  captured as one run, so the outcome's positions count on past the loop.
+  `controller::layoutTakes()` makes it one clip a pass long whose `model::ClipTakes` are
+  offsets into it (clip properties "takes" and "take"; audio and MIDI alike);
+  `Clip::selectTake()` / `Session::setClipTake()` move the offset between them, keeping
+  trims and splits. The recovery journal keeps the pass length. The lanes draw only the
+  pass in progress and tag a clip "2/4" (a menu; T and Shift+T); the piano roll's "select
+  all" and "quantise everything" keep to the notes of the take that plays.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -1622,7 +1632,7 @@ probes it over TLS with the host link it made.
   `cmake/patches/README.md` in the same commit. Delete a patch the new version makes
   useless; otherwise make it again if it no longer applies (the configure says so), and
   check again what it is for (the JUCE patch: no microphone request at launch).
-- Don't implement later phases (multiple takes and comping, CLAP, plugin sandboxing,
+- Don't implement later phases (comping between takes, CLAP, plugin sandboxing,
   sidechain, MPE, MIDI clock, mobile, editing one track together in co-op,
   playing live together) beyond keeping the architecture ready for them.
 
@@ -1744,7 +1754,8 @@ Phase 3 decisions (agreed before starting):
   input. Off: never.
 - New tracks take input 1 (mono). Stereo inputs are channel pairs 1+2, 3+4, ...
 - Recording in a project that was never saved first asks to save it.
-- Recording is linear: loop playback is suspended while recording, seeks are ignored,
+- Recording is linear (Phase 12 changes this with Loop on: see takes): loop playback is
+  suspended while recording, seeks are ignored,
   the end of the project does not stop the transport.
 - Punch: when on, the loop region is the recorded range. The file keeps everything
   captured (count-in, pre-roll and post-roll) as handles; the clip is trimmed to the
@@ -2648,3 +2659,28 @@ Phase 11 decisions:
   with its samples copied beside it. Projects never refer to files inside the app.
 - Audition plays through the output after the master, never exported or sent to co-op
   participants; not while recording or measuring latency.
+
+Phase 12 (in review): loop recording with takes. Recording with Loop on goes round the
+loop; every pass is a take in one clip, and one of them plays. Audio and MIDI. Out of
+scope: comping (a clip made of parts of several takes), takes added to an older clip.
+
+- [ ] 0. Plan (this list) and draft pull request
+- [x] 1. Engine: a recording that loops, its range frozen for the whole recording
+- [x] 2. Model: a clip's takes, project format 8, network protocol 3
+- [x] 3. Session and recovery journal: takes from a looped recording, choosing one
+- [x] 4. Desktop UI: drawing while recording, the take tag and menu
+- [x] 5. UI tests in every theme, documents, listening tests, version 0.12.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 163 to 169), waiting for the user
+
+Phase 12 decisions:
+
+- Loop on, punch off and a loop region: recording loops. With punch on it stays linear,
+  as before. (This replaces Phase 3's "recording is linear" for that case.)
+- A looped recording starts at the loop start, after the count-in if there is one.
+- One file per track (and one MIDI content), recorded straight through: a take is an
+  offset into it. Choosing a take moves the clip's offset by the distance between the
+  two, so trims and splits are kept; it is one undo step.
+- Stopped during the first pass: an ordinary clip. Otherwise the last complete pass is
+  chosen and a partial last pass is kept as a take too.
+- The range does not follow edits of the loop made while recording (by anyone).
+

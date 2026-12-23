@@ -18,6 +18,7 @@ struct JournalEntry
     model::Ticks firstPosition = 0; ///< where the file's first sample belongs
     model::Ticks keepStart = 0;     ///< the part to make a clip of...
     std::optional<model::Ticks> keepEnd; ///< ...to here; unknown while it records
+    model::Ticks takeLength = 0;         ///< a pass of the loop it went round, or 0
 
     bool operator==(const JournalEntry&) const = default;
 };

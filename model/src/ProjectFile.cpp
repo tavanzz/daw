@@ -50,6 +50,8 @@ constexpr const char* offset = "offset";
 constexpr const char* gain = "gain";
 constexpr const char* fadeIn = "fadeIn";
 constexpr const char* fadeOut = "fadeOut";
+constexpr const char* takes = "takes";
+constexpr const char* take = "take";
 constexpr const char* length = "length";
 constexpr const char* input = "input";
 constexpr const char* channel = "channel";
@@ -290,11 +292,18 @@ juce::var migrateVersion6To7(juce::var root)
     return root;
 }
 
+// Version 8 (Phase 12) adds "takes" and "take" to clips recorded going round a loop, left
+// out otherwise: nothing to change.
+juce::var migrateVersion7To8(juce::var root)
+{
+    return root;
+}
+
 // The migration chain of this build: entry i upgrades format version i + 1 to i + 2.
 // When the format changes, bump currentFormatVersion and append a migration.
 constexpr std::array<FormatMigration, currentFormatVersion - 1> migrations{
     migrateVersion1To2, migrateVersion2To3, migrateVersion3To4, migrateVersion4To5,
-    migrateVersion5To6, migrateVersion6To7};
+    migrateVersion5To6, migrateVersion6To7, migrateVersion7To8};
 static_assert(migrations.size() + 1 == static_cast<std::size_t>(currentFormatVersion));
 
 LoadedProject failure(int fileFormatVersion, const juce::String& message)
@@ -369,6 +378,18 @@ juce::var effectsToJson(const EffectList& list, const juce::File& projectDirecto
     return effects;
 }
 
+void addTakesToJson(const Clip& clip, const juce::var& object)
+{
+    const auto takes = clip.getTakes();
+    if (!takes)
+        return;
+    juce::Array<juce::var> starts;
+    for (const auto start : takes->starts)
+        starts.add(start);
+    object.getDynamicObject()->setProperty(json::takes, starts);
+    object.getDynamicObject()->setProperty(json::take, takes->active);
+}
+
 juce::var clipToJson(const Clip& clip, const juce::File& projectDirectory)
 {
     if (!clip.isMidi())
@@ -388,6 +409,7 @@ juce::var clipToJson(const Clip& clip, const juce::File& projectDirectory)
             object.getDynamicObject()->setProperty(json::fadeIn, clip.getFadeIn());
         if (clip.getFadeOut() > 0)
             object.getDynamicObject()->setProperty(json::fadeOut, clip.getFadeOut());
+        addTakesToJson(clip, object);
         return object;
     }
 
@@ -409,7 +431,7 @@ juce::var clipToJson(const Clip& clip, const juce::File& projectDirectory)
         controllers.add(makeObject({{json::type, type.toString()}, {json::events, events}}));
     }
 
-    return makeObject({
+    auto midiObject = makeObject({
         {json::id, clip.getId()},
         {json::kind, "midi"},
         {json::name, clip.getName()},
@@ -419,6 +441,8 @@ juce::var clipToJson(const Clip& clip, const juce::File& projectDirectory)
         {json::notes, notes},
         {json::controllers, controllers},
     });
+    addTakesToJson(clip, midiObject);
+    return midiObject;
 }
 
 juce::var automationToJson(const Automation& automation)
@@ -593,6 +617,29 @@ std::optional<juce::int64> readInteger(const juce::var& object, const char* name
     if (value.isInt() || value.isInt64())
         return static_cast<juce::int64>(value);
     return std::nullopt;
+}
+
+// False if what is there is not two or more starts and one of them chosen.
+bool readTakes(const juce::var& clipJson, Clip clip)
+{
+    const auto& starts = clipJson[json::takes];
+    if (starts.isVoid())
+        return true;
+    if (!starts.isArray() || starts.size() < 2)
+        return false;
+    ClipTakes takes;
+    for (const auto& start : *starts.getArray())
+    {
+        if (!(start.isInt() || start.isInt64()) || static_cast<juce::int64>(start) < 0)
+            return false;
+        takes.starts.push_back(static_cast<Ticks>(start));
+    }
+    const auto active = readInteger(clipJson, json::take, 0);
+    if (!active || *active < 0 || *active >= starts.size())
+        return false;
+    takes.active = static_cast<int>(*active);
+    clip.setTakes(takes);
+    return true;
 }
 
 std::optional<juce::var> readObject(const juce::var& object, const char* name)
@@ -1229,6 +1276,8 @@ LoadedProject detail::fromJson(const juce::String& text, const juce::File& proje
                 if (const auto error = readMidiContent(clipJson, MidiClip(clip.getState()));
                     error.isNotEmpty())
                     return damaged(*version, "a MIDI clip: " + error);
+                if (!readTakes(clipJson, clip))
+                    return damaged(*version, "a clip's takes are not valid");
                 juce::ValueTree(clip.getState())
                     .setProperty(ids::id, acceptId(clipJson, usedIds), nullptr);
                 continue;
@@ -1266,6 +1315,8 @@ LoadedProject detail::fromJson(const juce::String& text, const juce::File& proje
                 clip.setFadeIn(*fadeIn);
             if (*fadeOut > 0)
                 clip.setFadeOut(*fadeOut);
+            if (!readTakes(clipJson, clip))
+                return damaged(*version, "a clip's takes are not valid");
 
             juce::ValueTree(clip.getState())
                 .setProperty(ids::id, acceptId(clipJson, usedIds), nullptr);

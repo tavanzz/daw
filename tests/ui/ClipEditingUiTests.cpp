@@ -121,3 +121,52 @@ TEST_CASE("Fades and gain are dragged on the clip, one undo step each, in every 
     CHECK(session.undo());
     CHECK(clip().getFadeIn() == 0);
 }
+
+TEST_CASE("A clip with takes shows which plays, and T steps through them, in every theme", "[ui][takes]")
+{
+    engine::Engine engine;
+    engine.prepare(48000.0, 512);
+    controller::Session session{engine, {engine::io::DiskStreamer::Mode::manual}};
+    session.setSampleRate(48000.0);
+    const auto track = session.addMidiTrack("Keys");
+    const auto bar = model::ticksPerSecond * 2;
+    const auto clipId = session.addMidiClip(track, 0, bar);
+    REQUIRE(clipId != 0);
+    // Two takes a bar long, a note in each.
+    session.setNotes(clipId, {{0, 0, bar / 8, 60, 100}, {0, bar + bar / 16 + bar / 100, bar / 8, 64, 100}}, "Draw");
+    REQUIRE(session.findMidiClip(clipId)->getNotes().size() == 2);
+    const auto clipNow = [&] { return session.getProject().getTrack(0).getClip(0); };
+    clipNow().setTakes({{0, bar}, 0});
+
+    ThemeManager themes{{}};
+    juce::AudioDeviceManager devices;
+    juce::ApplicationCommandManager commands;
+    MainComponent view(session, devices, commands, themes);
+    commands.registerAllCommandsForTarget(&view);
+    commands.setFirstCommandTarget(&view);
+    view.setSize(1200, 700);
+    view.getArrangeViewForTesting().getStateForTesting().selection = {clipId};
+
+    for (int index = 0; index < 3; ++index)
+    {
+        REQUIRE(commands.invokeDirectly(MainComponent::firstTheme + index, false));
+        session.update();
+        writeSnapshot(view, "takes-" + themes.getTheme().id);
+    }
+
+    REQUIRE(commands.invokeDirectly(MainComponent::nextTake, false));
+    CHECK(clipNow().getTakes()->active == 1);
+    CHECK(clipNow().getOffset() == bar);
+    REQUIRE(commands.invokeDirectly(MainComponent::nextTake, false));
+    CHECK(clipNow().getTakes()->active == 0); // round
+    REQUIRE(commands.invokeDirectly(MainComponent::previousTake, false));
+    CHECK(clipNow().getOffset() == bar);
+
+    // The piano roll quantises the notes of the take that plays, not the hidden one's.
+    view.editClip(clipId);
+    const auto before = session.findMidiClip(clipId)->getNotes();
+    REQUIRE(commands.invokeDirectly(MainComponent::quantiseNotes, false));
+    const auto after = session.findMidiClip(clipId)->getNotes();
+    CHECK(after[0] == before[0]);
+    CHECK(after[1].start != before[1].start);
+}

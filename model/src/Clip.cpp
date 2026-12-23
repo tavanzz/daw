@@ -121,6 +121,61 @@ void Clip::setFadeOut(Ticks length, juce::UndoManager* undoManager)
     state.setProperty(ids::fadeOut, std::max(Ticks{0}, length), undoManager);
 }
 
+std::optional<ClipTakes> Clip::getTakes() const
+{
+    ClipTakes result;
+    for (const auto& start : juce::StringArray::fromTokens(state.getProperty(ids::takes).toString(), ",", {}))
+        result.starts.push_back(std::max(Ticks{0}, static_cast<Ticks>(start.getLargeIntValue())));
+    if (result.starts.size() < 2)
+        return std::nullopt;
+    result.active = std::clamp(static_cast<int>(state.getProperty(ids::take, 0)), 0,
+                               static_cast<int>(result.starts.size()) - 1);
+    return result;
+}
+
+void Clip::setTakes(const ClipTakes& takes, juce::UndoManager* undoManager)
+{
+    if (takes.starts.size() < 2)
+    {
+        state.removeProperty(ids::takes, undoManager);
+        state.removeProperty(ids::take, undoManager);
+        return;
+    }
+    juce::StringArray starts;
+    for (const auto start : takes.starts)
+        starts.add(juce::String(start));
+    state.setProperty(ids::takes, starts.joinIntoString(","), undoManager);
+    state.setProperty(ids::take, std::clamp(takes.active, 0, starts.size() - 1), undoManager);
+}
+
+bool Clip::selectTake(int index, juce::UndoManager* undoManager)
+{
+    const auto takes = getTakes();
+    if (!takes || index < 0 || index >= static_cast<int>(takes->starts.size()) || index == takes->active)
+        return false;
+    const auto moved = takes->starts[static_cast<std::size_t>(index)]
+                       - takes->starts[static_cast<std::size_t>(takes->active)];
+    auto bounds = getBounds();
+    bounds.offset += moved;
+    // Extended to before where the other take begins in the file: the clip starts where
+    // that one does, so that what plays stays in time.
+    if (bounds.offset < 0)
+    {
+        const auto short_ = -bounds.offset;
+        bounds.offset = 0;
+        bounds.position += short_;
+        if (bounds.length)
+        {
+            if (*bounds.length <= short_)
+                return false;
+            bounds.length = *bounds.length - short_;
+        }
+    }
+    setBounds(bounds, undoManager);
+    state.setProperty(ids::take, index, undoManager);
+    return true;
+}
+
 void Clip::resolveLength(Ticks fileLength)
 {
     if (state.hasProperty(ids::length))

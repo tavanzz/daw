@@ -5,6 +5,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 
 #include <optional>
+#include <vector>
 
 namespace daw::model
 {
@@ -22,6 +23,17 @@ struct ClipBounds
     std::optional<Ticks> length;
 
     bool operator==(const ClipBounds&) const = default;
+};
+
+/** The takes of a clip recorded going round a loop: where each begins in the file (or a
+    MIDI clip's content), and the one that plays. The clip's offset lies within it (or
+    near, once trimmed): choosing another moves the offset by the distance between them. */
+struct ClipTakes
+{
+    std::vector<Ticks> starts;
+    int active = 0;
+
+    bool operator==(const ClipTakes&) const = default;
 };
 
 /**
@@ -79,6 +91,14 @@ public:
     [[nodiscard]] Ticks getFadeOut() const;
     void setFadeIn(Ticks length, juce::UndoManager* undoManager = nullptr);
     void setFadeOut(Ticks length, juce::UndoManager* undoManager = nullptr);
+
+    /** A clip's takes; empty unless it has two or more. */
+    [[nodiscard]] std::optional<ClipTakes> getTakes() const;
+    /** Fewer than two takes removes them. Does not move the offset. */
+    void setTakes(const ClipTakes& takes, juce::UndoManager* undoManager = nullptr);
+    /** Plays another take, keeping what trimming or splitting changed; false if there is
+        no such take or it plays already. */
+    bool selectTake(int index, juce::UndoManager* undoManager = nullptr);
 
     /** Fills in an unknown length once the file has been read: what is left of the
         file after the offset. Not an edit, so never undoable; does nothing if the

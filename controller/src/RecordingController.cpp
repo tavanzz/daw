@@ -96,6 +96,8 @@ juce::Result RecordingController::start(const RecordingRequest& newRequest)
     newSetup->latency = std::max(juce::int64{0}, newRequest.latency);
     newSetup->punchIn = newRequest.punchIn;
     newSetup->punchOut = newRequest.punchOut;
+    newSetup->loopStart = newRequest.loopStart;
+    newSetup->loopEnd = newRequest.loopEnd;
 
     request = newRequest;
     writer = std::move(newWriter);
@@ -250,6 +252,7 @@ std::optional<RecordingOutcome> RecordingController::update()
                                endOfCapture);
 
     outcome.stopPosition = stopPosition;
+    outcome.loopLength = std::max(juce::int64{0}, request.loopEnd - request.loopStart);
 
     for (int index = 0; writer != nullptr && index < writer->getNumFiles(); ++index)
     {

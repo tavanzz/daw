@@ -73,6 +73,8 @@ inline const juce::Identifier position{"position"};
 inline const juce::Identifier offset{"offset"};
 inline const juce::Identifier gain{"gain"};
 inline const juce::Identifier fadeIn{"fadeIn"};
+inline const juce::Identifier takes{"takes"}; // "start,start,..." in ticks
+inline const juce::Identifier take{"take"};
 inline const juce::Identifier fadeOut{"fadeOut"};
 inline const juce::Identifier length{"length"};
 

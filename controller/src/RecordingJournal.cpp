@@ -19,6 +19,7 @@ constexpr const char* track = "track";
 constexpr const char* firstPosition = "firstPosition";
 constexpr const char* keepStart = "keepStart";
 constexpr const char* keepEnd = "keepEnd";
+constexpr const char* takeLength = "takeLength";
 } // namespace json
 
 } // namespace
@@ -58,6 +59,8 @@ std::vector<JournalEntry> RecordingJournal::read(const juce::File& projectDirect
             entry.keepStart = static_cast<model::Ticks>(item[json::keepStart]);
             if (isInteger(item[json::keepEnd]))
                 entry.keepEnd = static_cast<model::Ticks>(item[json::keepEnd]);
+            if (isInteger(item[json::takeLength]))
+                entry.takeLength = std::max<model::Ticks>(0, static_cast<model::Ticks>(item[json::takeLength]));
             entries.push_back(entry);
         }
     }
@@ -83,6 +86,8 @@ bool RecordingJournal::write(const juce::File& projectDirectory,
         item->setProperty(json::keepStart, entry.keepStart);
         if (entry.keepEnd)
             item->setProperty(json::keepEnd, *entry.keepEnd);
+        if (entry.takeLength > 0)
+            item->setProperty(json::takeLength, entry.takeLength);
         list.add(juce::var(item));
     }
 
