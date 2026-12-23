@@ -451,12 +451,25 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
                         arrangement->length = std::max(arrangement->length, toSamples(*end));
         }
 
+        // A grouped track goes into its group instead of the mix. Its fader silences it
+        // there when it is not heard.
+        if (const int group = project.indexOfBus(track.getOutput());
+            group >= 0 && project.getBus(group).isGroup())
+        {
+            engine::ArrangementSend output;
+            output.id = engine::ArrangementSend::outputSendId(track.getId());
+            output.bus = track.getOutput();
+            output.busIndex = group;
+            arrangementTrack.toMix = false;
+            arrangementTrack.sends.push_back(std::move(output));
+        }
+
         // A track that is not heard sends nothing.
         for (int sendIndex = 0; sendIndex < track.getNumSends(); ++sendIndex)
         {
             const auto send = track.getSend(sendIndex);
             const int busIndex = project.indexOfBus(send.getBus());
-            if (busIndex < 0)
+            if (busIndex < 0 || project.getBus(busIndex).isGroup())
                 continue;
 
             engine::ArrangementSend arrangementSend;

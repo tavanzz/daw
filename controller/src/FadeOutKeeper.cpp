@@ -86,8 +86,10 @@ void FadeOutKeeper::keep(engine::Arrangement& arrangement, const engine::Arrange
             // Sends: at gain 0.
             for (const auto& send : old.sends)
             {
-                const bool gone = std::none_of(track->sends.begin(), track->sends.end(),
-                                               [&send](const auto& s) { return s.id == send.id; });
+                const bool gone =
+                    std::none_of(track->sends.begin(), track->sends.end(), [&send](const auto& s) {
+                        return s.id == send.id && s.bus == send.bus;
+                    });
                 if (gone && keepUntilDue(keyOf(send.id, 0)))
                 {
                     auto fading = send;

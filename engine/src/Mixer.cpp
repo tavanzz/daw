@@ -213,6 +213,7 @@ MixState MixState::startingAt(const Arrangement& arrangement, int busBlockSize)
         auto& gains = state.tracks[i];
         gains.left.reset(track.leftGain);
         gains.right.reset(track.rightGain);
+        gains.mix.reset(track.toMix ? 1.0f : 0.0f);
         gains.automationBlend.reset(track.automation.isActive() ? 1.0f : 0.0f);
 
         gains.outputDelay = meeting - gains.latency;
@@ -287,6 +288,8 @@ void MixState::continueFrom(MixState& previous, const Arrangement& previousArran
         gains.timeline = old.timeline;
         gains.input = old.input;
         gains.automationBlend = old.automationBlend;
+        gains.mix = old.mix;
+        gains.mix.setTarget(track.toMix ? 1.0f : 0.0f, rampLength);
         gains.left.setTarget(track.leftGain, rampLength);
         gains.right.setTarget(track.rightGain, rampLength);
         gains.output.adopt(old.output);
@@ -299,9 +302,16 @@ void MixState::continueFrom(MixState& previous, const Arrangement& previousArran
 
         for (std::size_t k = 0; k < track.sends.size(); ++k)
         {
+            // A new way into a group fades in, as the way into the mix fades out.
+            if (track.sends[k].id == ArrangementSend::outputSendId(track.id))
+            {
+                gains.sends[k].gain.reset(0.0f);
+                gains.sends[k].gain.setTarget(track.sends[k].gain, rampLength);
+            }
             for (std::size_t j = 0; j < previousTrack->sends.size(); ++j)
             {
-                if (previousTrack->sends[j].id == track.sends[k].id)
+                if (previousTrack->sends[j].id == track.sends[k].id &&
+                    previousTrack->sends[j].bus == track.sends[k].bus)
                 {
                     auto& send = gains.sends[k];
                     send.gain = old.sends[j].gain;
@@ -457,10 +467,22 @@ void Mixer::renderPiece(const Arrangement& arrangement, MixState& state, juce::i
         const ArrangementTrack* before =
             context.previous != nullptr ? findTrack(*context.previous, track.id, i) : nullptr;
 
-        if (!renderTrack(arrangement, track, state.tracks[i], timelineStart, numSamples, context,
-                         before, arrangement, state, false)
-            || !track.toMix)
+        auto& gains = state.tracks[i];
+        if (!renderTrack(arrangement, track, gains, timelineStart, numSamples, context, before,
+                         arrangement, state, false))
+        {
+            gains.mix.skip(numSamples);
             continue;
+        }
+        if (gains.mix.isRamping())
+        {
+            float* const channels[] = {scratch.getWritePointer(0), scratch.getWritePointer(1)};
+            gains.mix.apply(channels, 2, numSamples);
+        }
+        else if (gains.mix.getTarget() <= 0.0f)
+        {
+            continue;
+        }
 
         // A plain add, never a fused multiply-add, so that rounding is the same
         // whether a sample ends up in a vectorised part or not.
@@ -499,8 +521,10 @@ void Mixer::renderVanishedTracks(const Arrangement& arrangement, MixState& state
 
         // A track that is gone fades out, effects and sends and all, as the new mix
         // fades in.
-        if (!renderTrack(previous, track, context.previousState->tracks[i], timelineStart, fading,
-                         context, nullptr, arrangement, state, true))
+        auto& gains = context.previousState->tracks[i];
+        if (!renderTrack(previous, track, gains, timelineStart, fading, context, nullptr,
+                         arrangement, state, true)
+            || gains.mix.getTarget() <= 0.0f)
             continue;
 
         juce::FloatVectorOperations::add(mix[0], scratch.getReadPointer(0), fading);

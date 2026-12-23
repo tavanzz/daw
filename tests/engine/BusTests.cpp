@@ -321,3 +321,76 @@ TEST_CASE("A bus with effects rings on after the transport stops", "[engine][bus
     CHECK(samples[3000] == 0.0f);
     CHECK(heapOperations == 0);
 }
+
+TEST_CASE("A track in a group goes through the group and not into the mix", "[engine][bus][groups]")
+{
+    const auto group = [](float groupGain, int latency) {
+        auto arrangement = tracksOf({0.25f, 0.5f});
+        auto& bus = addBus(*arrangement, 10, groupGain, groupGain);
+        if (latency > 0)
+            bus.inserts.slots.push_back(effect(std::make_unique<LatencyEffect>(latency)));
+        arrangement->tracks[0].toMix = false;
+        addSend(*arrangement, 0, ArrangementSend::outputSendId(1), 10, 1.0f, false);
+        return arrangement;
+    };
+
+    for (const int latency : {0, 100})
+    {
+        const auto arrangement = group(0.5f, latency);
+        Mixer mixer;
+        mixer.prepare(sampleRate, 512);
+        auto state = MixState::startingAt(*arrangement, 512);
+        const auto output = render(mixer, *arrangement, state, 0, 2048, 512);
+        const auto& left = output.left;
+        const auto& right = output.right;
+        CHECK(output.heapOperations == 0);
+        // Both arrive together, after the group's latency.
+        CHECK(state.latency == latency);
+        if (latency > 0)
+            CHECK(left[static_cast<std::size_t>(latency - 1)] == 0.0f);
+        CHECK_THAT(left[static_cast<std::size_t>(latency)], WithinAbs(0.25 * 0.5 + 0.5, 1e-6));
+        CHECK_THAT(right[2047], WithinAbs(0.625, 1e-6));
+    }
+}
+
+TEST_CASE("Moving a track into and out of a group while playing does not jump",
+          "[engine][bus][groups]")
+{
+    // The group is neutral, so the mix must stay the same all through.
+    const auto make = [](bool grouped) {
+        auto arrangement = tracksOf({0.25f, 0.5f});
+        addBus(*arrangement, 10);
+        if (grouped)
+        {
+            arrangement->tracks[0].toMix = false;
+            addSend(*arrangement, 0, ArrangementSend::outputSendId(1), 10, 1.0f, false);
+        }
+        return arrangement;
+    };
+    const bool intoGroup = GENERATE(true, false);
+    const auto before = make(!intoGroup);
+    auto after = make(intoGroup);
+    if (!intoGroup)
+    {
+        // What the controller's FadeOutKeeper keeps: the way into the group, at 0.
+        addSend(*after, 0, ArrangementSend::outputSendId(1), 10, 0.0f, false);
+    }
+    else
+    {
+        CHECK_FALSE(after->tracks[0].toMix);
+    }
+
+    Mixer mixer;
+    mixer.prepare(sampleRate, 512);
+    auto first = MixState::startingAt(*before, 512);
+    CHECK(render(mixer, *before, first, 0, 512, 512).heapOperations == 0);
+    auto second = MixState::startingAt(*after, 512);
+    second.continueFrom(first, *before, *after, rampLength);
+    for (int block = 0; block < 4; ++block)
+    {
+        const auto output = render(mixer, *after, second, 512 * (block + 1), 512, 512);
+        CHECK(output.heapOperations == 0);
+        for (const float sample : output.left)
+            REQUIRE_THAT(sample, WithinAbs(0.75, 1e-5));
+    }
+}

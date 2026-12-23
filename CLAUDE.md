@@ -586,6 +586,12 @@ Modules with one-way dependencies:
   send and bus gains ramp like faders and carry over by id (`MixState`, which also
   holds the buses' summing buffer; longer stretches are mixed in pieces). A track
   with only a pre-fader send is rendered even with its fader down.
+- Groups (Phase 13): a bus may be a group (`model::Bus::isGroup()`), which tracks go
+  into instead of the master (`Track::getOutput()`); sends go to aux buses only. In the
+  engine a grouped track has `toMix` off and a post-fader send at unity to its group, its
+  id `ArrangementSend::outputSendId()`, so buses, delay compensation and stems (a group's
+  stem is its bus's) work unchanged. Moving a track between outputs crossfades over 20 ms
+  (`TrackGains::mix`). `Project::isTrackAudible()` includes the group's mute and solo.
 - Latency compensation (Phase 4): `MixState::startingAt()` works out each track's
   insert latency L(t), what each bus aligns its sends to (its slowest sender,
   A(b)), and where all tracks and buses meet (M); sends are delayed by A(b) - L(t),
@@ -2689,11 +2695,11 @@ instead of the master, and it has mute and solo. The built-in compressor, then p
 be keyed by another track. Out of scope: groups inside groups, buses sending to buses or to
 groups, a bus as a sidechain source.
 
-- [ ] 0. Plan (this list) and draft pull request
+- [x] 0. Plan (this list) and draft pull request
 - [x] 1. Model: bus kind, a track's output, group solo, an effect's sidechain source;
       project format 9, network protocol 4
-- [ ] 2. Groups in the arrangement and the mixer
-- [ ] 3. Audibility (one rule for mute and solo) and stems
+- [x] 2. Groups in the arrangement and the mixer
+- [x] 3. Audibility (one rule for mute and solo) and stems
 - [ ] 4. Sidechain in the engine for the compressor, latency aligned
 - [ ] 5. Session and co-op: editing, cycles, removal, recording, presets
 - [ ] 6. Desktop UI: group strips, output and sidechain menus

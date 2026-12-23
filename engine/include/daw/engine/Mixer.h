@@ -43,6 +43,9 @@ struct MixState
         dsp::GainRamp timeline;
         dsp::GainRamp input{0.0f};
 
+        // Into the mix (1) or not (0): crossfades with the send to a group.
+        dsp::GainRamp mix{1.0f};
+
         // From the fixed gains (0) to automation (1), when automation starts.
         dsp::GainRamp automationBlend{0.0f};
 

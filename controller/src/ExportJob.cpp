@@ -192,14 +192,15 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
     for (std::size_t i = 0; i < arrangement->tracks.size(); ++i)
     {
         const auto id = arrangement->tracks[i].id;
-        if (arrangement->tracks[i].heard)
+        // A grouped track is in its group's stem, so that the stems add up to the mix.
+        if (arrangement->tracks[i].heard && arrangement->tracks[i].toMix)
             stems.push_back({id, false, project.getTrack(project.indexOfTrack(id)).getName()});
     }
     for (const auto& bus : arrangement->buses)
     {
         const bool fed = std::any_of(
             arrangement->tracks.begin(), arrangement->tracks.end(), [&bus](const auto& track) {
-                return std::any_of(track.sends.begin(), track.sends.end(),
+                return track.heard && std::any_of(track.sends.begin(), track.sends.end(),
                                    [&bus](const auto& send) { return send.bus == bus.id; });
             });
         if (fed && (bus.leftGain > 0.0f || bus.rightGain > 0.0f))

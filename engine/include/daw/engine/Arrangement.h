@@ -153,6 +153,10 @@ struct EffectChain
 /** A track's send to an aux bus. */
 struct ArrangementSend
 {
+    /** Also how a grouped track reaches its group: a post-fader send at unity whose id
+        is minus the track's (see outputSendId()), the track itself not going to the mix.
+        Such a send fades in when it appears on a track that goes on playing. */
+    [[nodiscard]] static juce::int64 outputSendId(juce::int64 trackId) noexcept { return -trackId; }
     juce::int64 id = 0;   ///< the model's send id: keeps its gain ramp going across arrangements
     juce::int64 bus = 0;  ///< the bus's id
     int busIndex = -1;    ///< where that bus is in Arrangement::buses (checked against bus)
@@ -163,8 +167,8 @@ struct ArrangementSend
     std::shared_ptr<const AutomationCurve> levelCurve;
 };
 
-/** An aux bus: the sum of the sends it gets, through its effects and its fader,
-    into the master. */
+/** An aux or group bus: the sum of the sends it gets, through its effects and its
+    fader, into the master. */
 struct ArrangementBus
 {
     juce::int64 id = 0;
@@ -185,7 +189,7 @@ struct ArrangementTrack
     float leftGain = 1.0f; ///< volume × pan law, 0 when the track is not heard
     float rightGain = 1.0f;
     GainAutomation automation;
-    bool toMix = true; ///< false: heard only through its sends (a bus stem)
+    bool toMix = true; ///< false: heard only through its sends (in a group, or a bus stem)
     std::vector<ClipSegment> segments; ///< sorted by start, never overlapping
     /** What is heard below crossfading clips, added to the segments. */
     std::vector<ClipSegment> underneath;
