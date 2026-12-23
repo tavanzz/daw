@@ -90,6 +90,7 @@ void Engine::processBlock(const AudioInputs& inputs, juce::AudioBuffer<float>& o
 
     if (runLatencyTest(inputs, output))
     {
+        auditioning.render(output, sampleRate, false);
         liveSkipped = true;
         streamPosition += output.getNumSamples();
         publish();
@@ -133,6 +134,8 @@ void Engine::processBlock(const AudioInputs& inputs, juce::AudioBuffer<float>& o
     }
 
     blockInputs = nullptr;
+    auditioning.render(output, sampleRate,
+                       !recorder.isRecording() && pendingRecording == nullptr);
     liveEventCount = 0;
     liveSkipped = liveMissed;
     applyLatencySwitch(output);
@@ -689,6 +692,7 @@ void Engine::collectGarbage()
 {
     while (const auto snapshot = retired.pop())
         delete *snapshot;
+    auditioning.collectGarbage();
 }
 
 TransportState Engine::getTransportState() const noexcept

@@ -1415,6 +1415,14 @@ Modules with one-way dependencies:
   ships in `Licences/LAME/`, its source archive with every release; without the program
   the choice is greyed out.
 
+- Sample library (Phase 11): `controller::SampleLibrary` lists the audio files of the
+  folders the user chose on worker threads (macOS may hold a read until the user answers)
+  and searches them; folders and favourites are its JSON, kept by the app.
+- Audition (Phase 11): `engine::Audition` plays one sound, whole in memory at the device
+  rate, over the output after the master and its meter, also while stopped; a new one or a
+  stop fades over 5 ms; clips come back to the message thread to be freed. Never while
+  recording or measuring latency, never in exports.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2601,9 +2609,9 @@ presets of instruments and effects, plugins included; a drum kit we generate. No
 format or protocol change. Out of scope: tempo and key detection, stretching loops (Phase
 15), third-party content.
 
-- [ ] 0. Plan (this list) and draft pull request
-- [ ] 1. Sample library: folders, listing on a worker thread, search, favourites
-- [ ] 2. Audition in the engine
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. Sample library: folders, listing on a worker thread, search, favourites
+- [x] 2. Audition in the engine
 - [ ] 3. Presets: files, saving and loading as one undo step, plugins' state
 - [ ] 4. Factory kit and presets
 - [ ] 5. Desktop UI: browser pages, drag and drop, preset menus

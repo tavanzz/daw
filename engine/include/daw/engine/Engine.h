@@ -2,6 +2,7 @@
 
 #include "daw/engine/Arrangement.h"
 #include "daw/engine/AudioInputs.h"
+#include "daw/engine/Audition.h"
 #include "daw/engine/Mixer.h"
 #include "daw/engine/Recorder.h"
 #include "daw/engine/RenderClock.h"
@@ -238,6 +239,13 @@ public:
         setArrangement() calls it too; call it regularly (a UI timer is fine). */
     void collectGarbage();
 
+    /** Plays a sound over the output, after the master and its meter, whatever the
+        transport does: never part of a recording or an export. Not while recording or
+        measuring latency, when it is dropped. A new one replaces the one playing. */
+    bool audition(std::unique_ptr<AuditionClip> clip) { return auditioning.play(std::move(clip)); }
+    bool stopAudition() { return auditioning.stop(); }
+    [[nodiscard]] bool isAuditioning() const noexcept { return auditioning.isPlaying(); }
+
     [[nodiscard]] double getSampleRate() const noexcept { return sampleRate; }
     [[nodiscard]] int getMaximumBlockSize() const noexcept { return maximumBlockSize; }
 
@@ -322,6 +330,7 @@ private:
     Transport transport;
     Mixer mixer;
     dsp::Metronome metronome;
+    Audition auditioning;
     juce::int64 scheduledStart = -1;  // the stream index playAt() starts on; -1: none
     juce::int64 scheduledPosition = 0;
     juce::int64 countInRemaining = 0; // samples of count-in still to click
