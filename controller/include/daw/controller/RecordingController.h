@@ -51,6 +51,11 @@ struct RecordingRequest
     /** A punch range when punchOut > punchIn. */
     juce::int64 punchIn = 0;
     juce::int64 punchOut = 0;
+
+    /** Goes round [loopStart, loopEnd) when loopEnd > loopStart; startPosition is then
+        loopStart. */
+    juce::int64 loopStart = 0;
+    juce::int64 loopEnd = 0;
 };
 
 /** One track's recording: its file, and where the file's first sample belongs. */
@@ -84,6 +89,10 @@ struct RecordingOutcome
         range if there was one. Takes may hold more (handles). */
     juce::int64 keepStart = 0;
     juce::int64 keepEnd = 0;
+
+    /** The length of a pass when the recording went round a loop, else 0. What was kept
+        is then one run of passes from keepStart, keepEnd counting on past the loop. */
+    juce::int64 loopLength = 0;
 
     /** Why it ended early, for the user; empty if the user stopped it. */
     juce::String problem;

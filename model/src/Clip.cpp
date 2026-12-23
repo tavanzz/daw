@@ -121,6 +121,47 @@ void Clip::setFadeOut(Ticks length, juce::UndoManager* undoManager)
     state.setProperty(ids::fadeOut, std::max(Ticks{0}, length), undoManager);
 }
 
+std::optional<ClipTakes> Clip::getTakes() const
+{
+    ClipTakes result;
+    for (const auto& start : juce::StringArray::fromTokens(state.getProperty(ids::takes).toString(), ",", {}))
+        result.starts.push_back(std::max(Ticks{0}, static_cast<Ticks>(start.getLargeIntValue())));
+    if (result.starts.size() < 2)
+        return std::nullopt;
+    result.active = std::clamp(static_cast<int>(state.getProperty(ids::take, 0)), 0,
+                               static_cast<int>(result.starts.size()) - 1);
+    return result;
+}
+
+void Clip::setTakes(const ClipTakes& takes, juce::UndoManager* undoManager)
+{
+    if (takes.starts.size() < 2)
+    {
+        state.removeProperty(ids::takes, undoManager);
+        state.removeProperty(ids::take, undoManager);
+        return;
+    }
+    juce::StringArray starts;
+    for (const auto start : takes.starts)
+        starts.add(juce::String(start));
+    state.setProperty(ids::takes, starts.joinIntoString(","), undoManager);
+    state.setProperty(ids::take, std::clamp(takes.active, 0, starts.size() - 1), undoManager);
+}
+
+bool Clip::selectTake(int index, juce::UndoManager* undoManager)
+{
+    const auto takes = getTakes();
+    if (!takes || index < 0 || index >= static_cast<int>(takes->starts.size()) || index == takes->active)
+        return false;
+    const auto moved = takes->starts[static_cast<std::size_t>(index)]
+                       - takes->starts[static_cast<std::size_t>(takes->active)];
+    auto bounds = getBounds();
+    bounds.offset = std::max(Ticks{0}, bounds.offset + moved);
+    setBounds(bounds, undoManager);
+    state.setProperty(ids::take, index, undoManager);
+    return true;
+}
+
 void Clip::resolveLength(Ticks fileLength)
 {
     if (state.hasProperty(ids::length))

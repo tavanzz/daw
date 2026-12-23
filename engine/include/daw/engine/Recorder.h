@@ -73,6 +73,13 @@ struct RecordingSetup
         [punchIn, punchOut): what the recording will keep. */
     juce::int64 punchIn = 0;
     juce::int64 punchOut = 0;
+
+    /** With loopEnd > loopStart the transport goes round this range while recording
+        (frozen: edits of the project's loop do not move it); startPosition is loopStart.
+        What is captured stays one run: pass k of the loop is its k-th stretch of
+        loopEnd - loopStart samples after the count-in. */
+    juce::int64 loopStart = 0;
+    juce::int64 loopEnd = 0;
 };
 
 /** A latency measurement: the engine plays signal on one output and captures one

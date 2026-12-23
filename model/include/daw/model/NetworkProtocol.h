@@ -8,7 +8,7 @@ namespace daw::model
     Separate from the project file format (currentFormatVersion): a release can change
     one without the other. Bump it whenever what peers send each other changes; two apps
     then refuse to connect with a clear message instead of misreading each other. */
-inline constexpr int networkProtocolVersion = 2;
+inline constexpr int networkProtocolVersion = 3;
 
 /** True if this build can talk to a peer announcing the given protocol version. For now
     only the same version is compatible. */

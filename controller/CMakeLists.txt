@@ -55,6 +55,7 @@ add_library(daw_controller STATIC
     src/ProjectSafety.cpp
     src/RecordingController.cpp
     src/RecordingJournal.cpp
+    src/TakeLayout.cpp
     src/SampleCache.cpp
     src/Session.cpp
     src/SharedTransport.cpp

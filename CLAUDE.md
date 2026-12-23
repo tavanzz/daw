@@ -1444,6 +1444,14 @@ Modules with one-way dependencies:
   `addFromBrowser()`: an instrument preset on a track already playing that instrument loads
   in place). Effect and plugin editors have a Presets button (`PresetButton`).
 
+- Takes (Phase 12): with Loop on and punch off a recording goes round the loop
+  (`RecordingSetup::loopStart/End`, `Transport::setRecordingLoop()`, frozen at the start),
+  captured as one run, so the outcome's positions count on past the loop.
+  `controller::layoutTakes()` makes it one clip a pass long whose `model::ClipTakes` are
+  offsets into it (clip properties "takes" and "take"; audio and MIDI alike);
+  `Clip::selectTake()` / `Session::setClipTake()` move the offset between them, keeping
+  trims and splits. The recovery journal keeps the pass length.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -1744,7 +1752,8 @@ Phase 3 decisions (agreed before starting):
   input. Off: never.
 - New tracks take input 1 (mono). Stereo inputs are channel pairs 1+2, 3+4, ...
 - Recording in a project that was never saved first asks to save it.
-- Recording is linear: loop playback is suspended while recording, seeks are ignored,
+- Recording is linear (Phase 12 changes this with Loop on: see takes): loop playback is
+  suspended while recording, seeks are ignored,
   the end of the project does not stop the transport.
 - Punch: when on, the loop region is the recorded range. The file keeps everything
   captured (count-in, pre-roll and post-roll) as handles; the clip is trimmed to the
@@ -2654,9 +2663,9 @@ loop; every pass is a take in one clip, and one of them plays. Audio and MIDI. O
 scope: comping (a clip made of parts of several takes), takes added to an older clip.
 
 - [ ] 0. Plan (this list) and draft pull request
-- [ ] 1. Engine: a recording that loops, its range frozen for the whole recording
-- [ ] 2. Model: a clip's takes, project format 8, network protocol 3
-- [ ] 3. Session and recovery journal: takes from a looped recording, choosing one
+- [x] 1. Engine: a recording that loops, its range frozen for the whole recording
+- [x] 2. Model: a clip's takes, project format 8, network protocol 3
+- [x] 3. Session and recovery journal: takes from a looped recording, choosing one
 - [ ] 4. Desktop UI: drawing while recording, the take tag and menu
 - [ ] 5. UI tests in every theme, documents, listening tests, version 0.12.0
 

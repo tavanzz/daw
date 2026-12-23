@@ -227,3 +227,41 @@ TEST_CASE("Audio and MIDI record together; nothing played adds no MIDI clip",
     CHECK(trackOf(session, keys).getNumClips() == 0);
     CHECK(trackOf(session, voice).getNumClips() == 0);
 }
+
+TEST_CASE("Looped MIDI recording keeps each pass's notes in its own take", "[controller][midi][recording][takes]")
+{
+    Studio studio;
+    auto& session = studio.session;
+    session.setTempo(120.0);
+    const auto keys = session.addMidiTrack("Keys", "test-instrument");
+    REQUIRE(session.setTrackArmed(keys, true));
+    session.setLoopRange(0, 96000 * sample); // a bar
+    session.setLoopEnabled(true);
+    studio.run(blockSize);
+
+    REQUIRE(session.record().wasOk());
+    const auto start = studio.device.getStreamPosition();
+    const auto heardAt = [&](juce::int64 position) { return start + outputLatency + position; };
+    // One key in each of two passes, at the same place in the loop.
+    studio.device.playMidi(heardAt(24000), juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)));
+    studio.device.playMidi(heardAt(28800), juce::MidiMessage::noteOff(1, 60));
+    studio.device.playMidi(heardAt(96000 + 24000), juce::MidiMessage::noteOn(1, 64, static_cast<juce::uint8>(100)));
+    studio.device.playMidi(heardAt(96000 + 28800), juce::MidiMessage::noteOff(1, 64));
+    CHECK(studio.run(heardAt(192000 + 2000) - studio.device.getStreamPosition()) == 0);
+    session.stop();
+    REQUIRE(studio.finishRecording());
+
+    const auto track = trackOf(session, keys);
+    REQUIRE(track.getNumClips() == 1);
+    auto clip = track.getClip(0);
+    const auto takes = clip.getTakes();
+    REQUIRE(takes);
+    CHECK(takes->starts == std::vector<Ticks>{0, 96000 * sample});
+    CHECK(takes->active == 1);
+    const daw::model::MidiClip content(clip.getState());
+    const auto notes = content.getNotes();
+    REQUIRE(notes.size() == 2);
+    CHECK(notes[0].start == 24000 * sample);
+    CHECK(notes[1].start == 120000 * sample);
+    CHECK(notes[1].start - clip.getOffset() == 24000 * sample);
+}

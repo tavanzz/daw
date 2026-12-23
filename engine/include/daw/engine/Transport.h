@@ -83,7 +83,20 @@ public:
 
     /** While recording: playback runs straight on, with no loop and no end of the
         timeline (it may start with an empty one). */
-    void setLinear(bool shouldRunStraight) noexcept { linear = shouldRunStraight; }
+    void setLinear(bool shouldRunStraight) noexcept
+    {
+        linear = shouldRunStraight;
+        if (!linear)
+            recordingLoopStart = recordingLoopEnd = 0;
+    }
+    /** While recording in a loop: straight on as above, but from end back to start,
+        whatever the loop switch and range say. Cleared by setLinear(false). */
+    void setRecordingLoop(juce::int64 start, juce::int64 end) noexcept
+    {
+        linear = true;
+        recordingLoopStart = start;
+        recordingLoopEnd = end;
+    }
     [[nodiscard]] bool isLinear() const noexcept { return linear; }
 
     /** Loops [start, end); an empty or invalid range means the whole timeline,
@@ -126,6 +139,8 @@ private:
     juce::int64 loopEnd = 0;
     bool looping = false;
     bool linear = false;
+    juce::int64 recordingLoopStart = 0;
+    juce::int64 recordingLoopEnd = 0;
 
     // Rendering: running is true while the timeline is rendered. The output gain is
     // level / fadeLength; an integer level makes every fade exact and repeatable.

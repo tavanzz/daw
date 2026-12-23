@@ -1,5 +1,7 @@
 #include "daw/controller/Session.h"
 
+#include "daw/controller/TakeLayout.h"
+
 #include "daw/engine/io/AudioFileLoader.h"
 
 #include "daw/engine/io/AudioFormats.h"
@@ -280,7 +282,8 @@ juce::Result Session::recoverRecordings()
         const auto fileEnd =
             entry.firstPosition + model::samplesToTicks(repaired.numFrames, repaired.sampleRate);
         const auto start = std::max({entry.keepStart, entry.firstPosition, model::Ticks{0}});
-        const auto end = std::min(entry.keepEnd.value_or(fileEnd), fileEnd);
+        // A looped recording runs on past the loop: its end is the file's.
+        const auto end = entry.takeLength > 0 ? fileEnd : std::min(entry.keepEnd.value_or(fileEnd), fileEnd);
         if (end <= start)
             continue;
 
@@ -294,7 +297,9 @@ juce::Result Session::recoverRecordings()
             track = project.addTrack(entry.file.getFileNameWithoutExtension(), &undoManager);
 
         sources.reload(entry.file);
-        track->addClip(entry.file, {start, start - entry.firstPosition, end - start}, &undoManager);
+        const auto layout = layoutTakes(start - entry.firstPosition, end - start, entry.takeLength);
+        track->addClip(entry.file, {start, layout.offset, layout.length}, &undoManager)
+            .setTakes(layout.takes, &undoManager);
     }
 
     if (failed.isEmpty())
@@ -1206,6 +1211,21 @@ std::vector<model::ObjectId> Session::splitClips(const std::vector<model::Object
     return rest;
 }
 
+bool Session::setClipTake(model::ObjectId clipId, int take)
+{
+    const auto location = project.findClip(clipId);
+    if (!location)
+        return false;
+    auto track = project.getTrack(location->trackIndex);
+    auto clip = track.getClip(location->clipIndex);
+    const auto takes = clip.getTakes();
+    if (!takes || take < 0 || take >= static_cast<int>(takes->starts.size()) || take == takes->active)
+        return false;
+    if (!startEdit("Choose Take", {model::EditScope::track(track.getId())}))
+        return false;
+    return clip.selectTake(take, &undoManager);
+}
+
 void Session::copyClips(const std::vector<model::ObjectId>& clipIds)
 {
     std::vector<CopiedClip> copied;
@@ -1654,6 +1674,21 @@ juce::Result Session::record()
                                                project.getCountInBars()),
                                   rate);
 
+    // With Loop on (and no punch) the recording goes round the loop, from its start,
+    // each pass a take.
+    if (!project.isPunchEnabled() && project.isLoopEnabled() && project.getLoopEnd() > project.getLoopStart())
+    {
+        request.loopStart = model::ticksToSamples(project.getLoopStart(), rate);
+        request.loopEnd = model::ticksToSamples(project.getLoopEnd(), rate);
+        request.startPosition = request.loopStart;
+        if (project.isCountInEnabled())
+            request.countInLength =
+                request.startPosition -
+                model::ticksToSamples(countInStart(project.getTempoMap(), project.getLoopStart(),
+                                                   project.getCountInBars()),
+                                      rate);
+    }
+
     if (project.isPunchEnabled())
     {
         if (project.getLoopEnd() <= project.getLoopStart())
@@ -1681,6 +1716,8 @@ juce::Result Session::record()
                            keepStart, std::nullopt};
         if (request.punchOut > request.punchIn)
             entry.keepEnd = model::samplesToTicks(request.punchOut, rate);
+        if (request.loopEnd > request.loopStart)
+            entry.takeLength = model::samplesToTicks(request.loopEnd - request.loopStart, rate);
         journal.push_back(entry);
     }
     writeJournal();
@@ -1787,6 +1824,7 @@ void Session::addRecording(const RecordingOutcome& outcome)
 
     const double rate = engineRate();
     bool started = false;
+    const auto passLength = model::samplesToTicks(outcome.loopLength, rate);
 
     for (const auto& take : outcome.takes)
     {
@@ -1810,13 +1848,16 @@ void Session::addRecording(const RecordingOutcome& outcome)
         const auto offset = model::samplesToTicks(start - take.firstPosition, rate);
         const auto length = model::samplesToTicks(end, rate) - position;
         sources.request(take.file);
-        track->addClip(take.file, {position, offset, length}, &undoManager);
+        const auto layout = layoutTakes(offset, length, passLength);
+        track->addClip(take.file, {position, layout.offset, layout.length}, &undoManager)
+            .setTakes(layout.takes, &undoManager);
 
         for (auto& entry : journal)
             if (entry.file == take.file)
             {
                 entry.keepStart = position;
                 entry.keepEnd = position + length;
+                entry.takeLength = passLength;
             }
     }
 
@@ -1837,8 +1878,10 @@ void Session::addRecording(const RecordingOutcome& outcome)
         const auto position = model::samplesToTicks(start, rate);
         const auto offset = position - model::samplesToTicks(take.firstPosition, rate);
         const auto length = model::samplesToTicks(outcome.keepEnd, rate) - position;
-        track->addMidiClip(track->getName(), {position, offset, length}, content.notes,
-                           content.controllers, &undoManager);
+        const auto layout = layoutTakes(offset, length, passLength);
+        track->addMidiClip(track->getName(), {position, layout.offset, layout.length}, content.notes,
+                           content.controllers, &undoManager)
+            .setTakes(layout.takes, &undoManager);
     }
 
     // Takes that were discarded or kept nothing are gone from the disk.

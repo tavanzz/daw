@@ -700,3 +700,106 @@ TEST_CASE("Without microphone access tracks cannot be armed and recording explai
     session.setTrackInput(track, daw::model::TrackInput::none());
     CHECK_FALSE(session.needsInputs());
 }
+
+TEST_CASE("With Loop on, each pass of the loop becomes a take of one clip", "[controller][recording][takes]")
+{
+    const bool countIn = GENERATE(false, true);
+    Studio studio;
+    auto& session = studio.session;
+    const auto track = session.addTrack("Loop");
+    session.setTrackArmed(track, true);
+    session.setLoopRange(seconds(0.5), seconds(1.5));
+    session.setLoopEnabled(true);
+    session.setCountInEnabled(countIn); // one bar: 2 s
+    session.setLatencyOffset(100);
+    REQUIRE(session.saveProject(studio.projectFile()).wasOk());
+
+    studio.run(blockSize);
+    const juce::int64 recordingStart = studio.device.getStreamPosition();
+    const juce::int64 before = countIn ? 96000 : 0;
+    REQUIRE(session.record().wasOk());
+    std::size_t heapOperations = studio.run(before + 120000); // two passes and a half
+    // Changing the loop now does not move the recording's.
+    session.setLoopRange(seconds(3.0), seconds(5.0));
+    CHECK(session.getPlayhead() >= seconds(0.5));
+    CHECK(session.getPlayhead() < seconds(1.5));
+    heapOperations += studio.run(48000); // three passes and a half
+    session.stop();
+    REQUIRE(studio.finishRecording());
+    CHECK(heapOperations == 0);
+    CHECK(session.takeRecordingProblem().isEmpty());
+
+    auto clip = onlyClip(session, track);
+    REQUIRE(clip);
+    const auto first = countIn ? seconds(2.0) : Ticks{0};
+    CHECK(clip->getPosition() == seconds(0.5));
+    CHECK(*clip->getLength() == seconds(1.0));
+    const auto takes = clip->getTakes();
+    REQUIRE(takes);
+    CHECK(takes->starts == std::vector<Ticks>{first, first + seconds(1.0), first + seconds(2.0),
+                                              first + seconds(3.0)});
+    CHECK(takes->active == 2); // the last complete one
+    CHECK(clip->getOffset() == first + seconds(2.0));
+
+    // One file, recorded straight through the loop.
+    CHECK(fileHolds(clip->getAudioFile(), 1, before + 168000, [&](int, juce::int64 k) {
+        return testInputSample(0, recordingStart + 100 + k);
+    }));
+
+    REQUIRE(session.setClipTake(clip->getId(), 0));
+    CHECK(clip->getOffset() == first);
+    CHECK_FALSE(session.setClipTake(clip->getId(), 0));
+    CHECK(session.getUndoDescription() == "Choose Take");
+    REQUIRE(session.undo());
+    CHECK(onlyClip(session, track)->getOffset() == first + seconds(2.0));
+}
+
+TEST_CASE("A looped recording stopped in its first pass is an ordinary clip; one not saved comes back with its takes",
+          "[controller][recording][takes][recovery]")
+{
+    Studio studio;
+    auto& session = studio.session;
+    session.setLoopRange(seconds(0.5), seconds(1.5));
+    session.setLoopEnabled(true);
+    const auto track = session.addTrack("Loop");
+    session.setTrackArmed(track, true);
+    REQUIRE(session.saveProject(studio.projectFile()).wasOk());
+
+    REQUIRE(session.record().wasOk());
+    studio.run(24000);
+    session.stop();
+    REQUIRE(studio.finishRecording());
+    auto clip = onlyClip(session, track);
+    REQUIRE(clip);
+    CHECK_FALSE(clip->getTakes());
+    CHECK(clip->getBounds() == daw::model::ClipBounds{seconds(0.5), 0, seconds(0.5)});
+    REQUIRE(session.undo());
+
+    REQUIRE(session.record().wasOk());
+    studio.run(120000);
+    session.stop();
+    REQUIRE(studio.finishRecording());
+    const auto original = onlyClip(session, track);
+    REQUIRE(original);
+    REQUIRE(original->getTakes());
+
+    TemporaryDirectory crashed;
+    REQUIRE(studio.directory.file("").copyDirectoryTo(crashed.file("")));
+    daw::engine::Engine engine;
+    engine.prepare(sampleRate, blockSize);
+    Session reopened(engine);
+    REQUIRE(reopened.openProject(crashed.file("song.dawproject")).wasOk());
+    REQUIRE(reopened.recoverRecordings().wasOk());
+    bool found = false;
+    for (int t = 0; t < reopened.getProject().getNumTracks(); ++t)
+        for (int c = 0; c < reopened.getProject().getTrack(t).getNumClips(); ++c)
+        {
+            const auto recovered = reopened.getProject().getTrack(t).getClip(c);
+            if (recovered.getAudioFile().getFileName() != original->getAudioFile().getFileName())
+                continue;
+            found = true;
+            CHECK(recovered.getBounds() == original->getBounds());
+            CHECK(recovered.getTakes() == original->getTakes());
+        }
+    CHECK(found);
+}

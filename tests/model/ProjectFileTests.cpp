@@ -123,7 +123,7 @@ TEST_CASE("The file format is exactly the documented JSON", "[model][file]")
     // and add a migration, then update this text.
     const auto expected = R"({
   "format": "daw-project",
-  "formatVersion": 7,
+  "formatVersion": 8,
   "project": {
     "tempo": 128.0,
     "timeSignature": {
@@ -1695,4 +1695,51 @@ TEST_CASE("Projects have the current extension or the one from before the rename
     CHECK(withProjectFileExtension(juce::File("/tmp/song.dawproject")) == juce::File("/tmp/song.dawproject"));
     CHECK(withProjectFileExtension(juce::File("/tmp/song.micin")) == juce::File("/tmp/song.micin"));
     CHECK(juce::String(daw::model::projectFilePatterns).contains("*.dawproject"));
+}
+
+TEST_CASE("A clip's takes are saved; choosing one moves the offset and keeps trims and splits", "[model][file]")
+{
+    daw::model::Project project;
+    auto track = project.addTrack("Loop", nullptr);
+    auto clip = track.addClip(juce::File("/tmp/take.wav"), {1000, 200, 500});
+    CHECK_FALSE(clip.getTakes());
+    clip.setTakes({{100, 600, 1100}, 0});
+
+    // Trimmed by 100 at its start, then split: each half follows its own take.
+    const auto second = track.splitClip(0, 1300);
+    REQUIRE(second);
+    auto right = *second;
+    REQUIRE(right.getTakes());
+    CHECK(right.selectTake(2));
+    CHECK(right.getOffset() == 500 + 1000);
+    CHECK(clip.getOffset() == 200);
+    CHECK_FALSE(right.selectTake(2));
+    CHECK_FALSE(right.selectTake(3));
+
+    const auto json = daw::model::toJson(project, juce::File("/tmp"));
+    const auto loaded = daw::model::fromJson(json, juce::File("/tmp"));
+    REQUIRE(loaded.project.has_value());
+    CHECK(loaded.project->getTrack(0).getClip(1).getTakes() == right.getTakes());
+    CHECK(daw::model::toJson(*loaded.project, juce::File("/tmp")) == json);
+
+    const auto errorForClip = [](const juce::String& fields) {
+        return errorFor(R"({"format": "daw-project", "formatVersion": 8, "project": {"tracks": [{"clips": [{"audioFile": "a.wav", )"
+                        + fields + "}]}]}}")
+            .toStdString();
+    };
+    CHECK_THAT(errorForClip(R"("takes": [1])"), ContainsSubstring("takes"));
+    CHECK_THAT(errorForClip(R"("takes": [1, -2])"), ContainsSubstring("takes"));
+    CHECK_THAT(errorForClip(R"("takes": [1, 2], "take": 2)"), ContainsSubstring("takes"));
+    CHECK(errorForClip(R"("takes": [1, 2], "take": 1)").empty());
+}
+
+TEST_CASE("A version 7 project opens unchanged as version 8", "[model][file]")
+{
+    const auto loaded = daw::model::fromJson(
+        R"({"format": "daw-project", "formatVersion": 7, "project": {"tracks": [{"clips": [{"audioFile": "a.wav", "offset": 5}]}]}})",
+        juce::File("/tmp"));
+    REQUIRE(loaded.project.has_value());
+    CHECK(loaded.fileFormatVersion == 7);
+    CHECK_FALSE(loaded.project->getTrack(0).getClip(0).getTakes());
+    CHECK(loaded.project->getTrack(0).getClip(0).getOffset() == 5);
 }
