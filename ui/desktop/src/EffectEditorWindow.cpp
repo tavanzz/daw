@@ -13,6 +13,7 @@
 #include "daw/ui/desktop/InstrumentViews.h"
 #include "daw/ui/desktop/PluginEditorWindow.h"
 #include "daw/ui/desktop/PresetButton.h"
+#include "daw/ui/desktop/SidechainButton.h"
 #include "daw/ui/desktop/ThemedLookAndFeel.h"
 
 #include <numeric>
@@ -41,6 +42,7 @@ public:
         : session(sessionToEdit)
         , effectId(effect)
         , presets(sessionToEdit, effect)
+        , sidechain(sessionToEdit, effect)
     {
         addAndMakeVisible(presets);
         const auto model = session.getEffect(effectId);
@@ -61,6 +63,11 @@ public:
 
         ThemedLookAndFeel::setFontRole(title, appearance::FontRole::heading);
         addAndMakeVisible(title);
+
+        if (description.takesSidechain)
+        {
+            addAndMakeVisible(sidechain);
+        }
 
         int width = 520;
         if (type == engine::fx::Sampler::typeId)
@@ -117,6 +124,8 @@ public:
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>(); window != nullptr && window->getName() != name)
             window->setName(name);
         bypass.setToggleState(model->isBypassed(), juce::dontSendNotification);
+        if (description.takesSidechain)
+            sidechain.refresh();
 
         const auto instance = session.getEffectInstance(effectId);
         const bool failed = instance != nullptr && instance->hasFailed();
@@ -158,6 +167,11 @@ public:
         warning.setBounds(header);
         area.removeFromTop(6);
 
+        if (description.takesSidechain)
+        {
+            sidechain.setBounds(area.removeFromTop(24).removeFromLeft(260));
+            area.removeFromTop(6);
+        }
         if (equaliser != nullptr)
         {
             equaliser->setBounds(area.removeFromTop(240));
@@ -192,6 +206,8 @@ private:
             height += 246;
         if (dynamics != nullptr)
             height += 176;
+        if (description.takesSidechain)
+            height += 30;
         if (controls != nullptr)
             height += controls->getPreferredHeight();
         if (sections != nullptr)
@@ -227,6 +243,7 @@ private:
     juce::TextButton bypass{"Bypass"};
     juce::TextButton reactivate{"Reactivate"};
     juce::Label warning;
+    SidechainButton sidechain;
     std::unique_ptr<EqualiserView> equaliser;
     std::unique_ptr<CompressorView> dynamics;
     std::unique_ptr<GenericEffectEditor> controls;

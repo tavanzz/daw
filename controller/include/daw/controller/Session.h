@@ -323,6 +323,20 @@ public:
     void setBusVolume(model::ObjectId busId, double gain);
     void setBusPan(model::ObjectId busId, double pan);
     void setBusMuted(model::ObjectId busId, bool muted);
+
+    // Groups and sidechains (Phase 13). Neither an output nor a sidechain changes while
+    // recording (they can change the latency): see takeEditProblem().
+    model::ObjectId addGroup(const juce::String& name = {});
+    void setBusSoloed(model::ObjectId busId, bool soloed); ///< a group's; personal
+    /** The group a track goes into, or 0 for the master. */
+    void setTrackOutput(model::ObjectId trackId, model::ObjectId groupId);
+    /** Whether the effect listens to a sidechain (the compressor, plugins with one). */
+    [[nodiscard]] bool takesSidechain(model::ObjectId effectId) const;
+    /** Whether the track can key the effect: the effect takes a sidechain, and it would
+        not close a circle. */
+    [[nodiscard]] bool canSidechain(model::ObjectId effectId, model::ObjectId keyTrackId) const;
+    /** The track that keys the effect, or 0; refused if canSidechain() is not so. */
+    void setSidechain(model::ObjectId effectId, model::ObjectId keyTrackId);
     /** Measured after its fader. */
     [[nodiscard]] std::shared_ptr<engine::dsp::PeakLevelMeter> getBusMeter(model::ObjectId busId);
 

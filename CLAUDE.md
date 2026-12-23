@@ -586,6 +586,19 @@ Modules with one-way dependencies:
   send and bus gains ramp like faders and carry over by id (`MixState`, which also
   holds the buses' summing buffer; longer stretches are mixed in pieces). A track
   with only a pre-fader send is rendered even with its fader down.
+- Groups (Phase 13): a bus may be a group (`model::Bus::isGroup()`), which tracks go
+  into instead of the master (`Track::getOutput()`); sends go to aux buses only. In the
+  engine a grouped track has `toMix` off and a post-fader send at unity to its group, its
+  id `ArrangementSend::outputSendId()`, so buses, delay compensation and stems (a group's
+  stem is its bus's) work unchanged. Moving a track between outputs crossfades over 20 ms
+  (`TrackGains::mix`). `Project::isTrackAudible()` includes the group's mute and solo.
+- Sidechain (Phase 13): an effect with `takesSidechain` (the compressor) names a key
+  track (`model::Effect::getSidechain()`, `ChainSlot::sidechain`). `MixState` renders keys
+  before what they key (a key closing a circle is left out), copies each key after its
+  inserts into `keyInputs` (silent when the track or its group is muted), and at the keyed
+  slot delays whichever of audio and key is early (`MixState::Key`); that audio delay counts
+  as chain latency. Key tracks render even when unheard, and stay, unheard, in the stems of
+  what they key.
 - Latency compensation (Phase 4): `MixState::startingAt()` works out each track's
   insert latency L(t), what each bus aligns its sends to (its slowest sender,
   A(b)), and where all tracks and buses meet (M); sends are delayed by A(b) - L(t),
@@ -651,7 +664,8 @@ Modules with one-way dependencies:
 - Plugins in the engine (Phase 7): `engine::plugins::PluginEffect` is an `fx::Effect`
   over JUCE's `AudioPluginInstance`, so chains, sends, bypass, delay compensation,
   automation, MIDI, the NaN guard and Panic come from `EffectInstance` and the mixer.
-  `create()` sets up the layout (`setUpStereoLayout()`); a mono input gets (L+R)/2,
+  `create()` sets up the layout (`setUpStereoLayout()`; an effect's second input
+  bus is its sidechain, stereo or else mono, and without a key hears its own input); a mono input gets (L+R)/2,
   a mono output both channels, an instrument adds its sound (silence in). MIDI
   reaches the plugin on its samples as MIDI 1.0 bytes, from a `MidiBuffer` sized in
   `prepare()`. Its parameters are described normalised 0..1, not smoothed
@@ -969,7 +983,8 @@ Modules with one-way dependencies:
   loop when they load; AUv3 answers later) that runs `runScannerProcess()`:
   `scanItem()` lists the item's plugins with JUCE's headless formats (for LV2 after
   reading the folders it is given), instantiates each once, sets up its layout
-  (`engine::plugins::setUpStereoLayout()`: main buses only, stereo in and out, else
+  (`engine::plugins::setUpStereoLayout()`: main buses, and an effect's second input as its
+  sidechain; stereo in and out, else
   mono in and stereo out, else mono; instruments without input first; MIDI effects
   and more than two channels refused) and writes the outcome as JSON into a result
   file of its own, last with "complete": true. A process that ends without it
@@ -1487,7 +1502,8 @@ queue and freed on another thread. Mark audio-thread functions `noexcept` and sa
   RealtimeSanitizer also aborts on malloc, locks, blocking system calls and I/O.
   Keep Catch2 assertions outside the checked lambda (Catch2 allocates).
 - Test plugins (Phase 7, `tests/plugins/`): gain, latency (777 samples), synth (its
-  output shows the notes it holds, like `TestInstrument`), NaN, and two faulty ones
+  output shows the notes it holds, like `TestInstrument`), NaN, sidechain (VST3 only:
+  adds half its key), and two faulty ones
   that crash or hang when loaded, all doing what `core/TestPluginCore.h` says. They
   are written against the formats' SDKs, not JUCE (MIDI 1.0 velocities, so 7-bit
   values reach every format exactly): VST3 on every platform
@@ -1632,8 +1648,8 @@ probes it over TLS with the host link it made.
   `cmake/patches/README.md` in the same commit. Delete a patch the new version makes
   useless; otherwise make it again if it no longer applies (the configure says so), and
   check again what it is for (the JUCE patch: no microphone request at launch).
-- Don't implement later phases (comping between takes, CLAP, plugin sandboxing,
-  sidechain, MPE, MIDI clock, mobile, editing one track together in co-op,
+- Don't implement later phases (comping between takes, nested groups, CLAP, plugin sandboxing,
+  MPE, MIDI clock, mobile, editing one track together in co-op,
   playing live together) beyond keeping the architecture ready for them.
 
 ## Status
@@ -1833,7 +1849,7 @@ Phase 4 decisions (agreed before starting):
 - Inserts are pre-fader on tracks and buses, post-fader on the master (a limiter
   there holds its ceiling in exports too). Buses go to the master only: no sends
   from buses, no bus to bus. A bus has inserts, volume, pan, mute and a meter, no
-  solo.
+  solo. (Phase 13 adds group buses, with solo and tracks routed into them.)
 - Post-fader sends tap after volume and pan, pre-fader sends after the inserts. A
   track that is not heard (mute, or another track soloed) sends nothing; solo never
   mutes a bus. A new send is post-fader at 0 dB (-inf to +6 dB); one send per bus
@@ -2253,7 +2269,7 @@ Phase 7 decisions (agreed before starting):
   are saved but not undoable. No automation writing (not planned yet).
 - Layouts: tracks are stereo. Stereo to stereo, else mono to stereo, else mono to
   mono (mono input (L+R)/2, mono output on both channels); plugins needing more
-  than two main channels are refused; sidechain and extra outputs off; MIDI effects
+  than two main channels are refused; sidechain (until Phase 13) and extra outputs off; MIDI effects
   and plugins' MIDI output are not supported.
 - Exports use fresh instances with the state copied, prepared at the export rate in
   non-real-time mode; playback is untouched.
@@ -2683,4 +2699,38 @@ Phase 12 decisions:
 - Stopped during the first pass: an ordinary clip. Otherwise the last complete pass is
   chosen and a partial last pass is kept as a take too.
 - The range does not follow edits of the loop made while recording (by anyone).
+
+Phase 13 (in review): mixer groups and sidechain. A bus can be a group: tracks go into it
+instead of the master, and it has mute and solo. The built-in compressor, then plugins, can
+be keyed by another track. Out of scope: groups inside groups, buses sending to buses or to
+groups, a bus as a sidechain source.
+
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. Model: bus kind, a track's output, group solo, an effect's sidechain source;
+      project format 9, network protocol 4
+- [x] 2. Groups in the arrangement and the mixer
+- [x] 3. Audibility (one rule for mute and solo) and stems
+- [x] 4. Sidechain in the engine for the compressor, latency aligned
+- [x] 5. Session and co-op: editing, cycles, removal, recording, presets
+- [x] 6. Desktop UI: group strips, output and sidechain menus
+- [x] 7. Sidechain for plugins
+- [x] 8. UI tests in every theme, documents, listening tests, version 0.13.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 170 to 177), waiting for the user
+
+Phase 13 decisions:
+
+- A group is a bus of kind "group"; an aux bus stays as it is. A track's output is the
+  master or a group (never an aux bus); sends go only to aux buses, from tracks only.
+  Nothing nests. A grouped track's post-fader sound goes to its group and not to the mix.
+- A track is heard when it is not muted, its group is not muted, and no track or group is
+  soloed, or it or its group is. A track that is not heard sends nothing. Group solo is
+  personal, like track solo.
+- A group's stem stands for its members' stems, so that the stems still add up to the mix.
+- Sidechain: the key is a track, tapped after its inserts and before its fader. Muting it
+  silences the key; soloing something else does not. It is rendered even when it is not
+  heard. Delay compensation lines the key up with the audio at the compressor's slot,
+  delaying whichever is early. A choice that would make a cycle is refused (and, when two
+  participants make one at once, broken the same way by every copy).
+- Not while recording: changing an output or a sidechain (it can change latency).
+- Presets leave the sidechain source out; loading one keeps the current source.
 

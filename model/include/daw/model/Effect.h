@@ -50,6 +50,10 @@ public:
     [[nodiscard]] ObjectId getId() const;
     [[nodiscard]] juce::String getType() const;
 
+    /** The track that keys it (its sidechain), or 0. */
+    [[nodiscard]] ObjectId getSidechain() const;
+    void setSidechain(ObjectId trackId, juce::UndoManager* undoManager = nullptr);
+
     [[nodiscard]] bool isBypassed() const;
     void setBypassed(bool shouldBeBypassed, juce::UndoManager* undoManager = nullptr);
 

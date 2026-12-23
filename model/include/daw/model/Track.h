@@ -109,6 +109,10 @@ public:
     void setMuted(bool shouldBeMuted, juce::UndoManager* undoManager = nullptr);
 
     [[nodiscard]] bool isSoloed() const;
+
+    /** The group it goes into instead of the master (Bus::isGroup()), or 0. */
+    [[nodiscard]] ObjectId getOutput() const;
+    void setOutput(ObjectId groupId, juce::UndoManager* undoManager = nullptr);
     void setSoloed(bool shouldBeSoloed, juce::UndoManager* undoManager = nullptr);
 
     [[nodiscard]] TrackInput getInput() const;

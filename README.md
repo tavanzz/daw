@@ -116,6 +116,11 @@ Phase 12 (v0.12.0): loop recording with takes. With Loop on, recording goes roun
 and every pass is a take in one clip. Projects are format 8 and co-op speaks protocol 3:
 everyone in a session needs the same version and the server must be updated too.
 
+Phase 13 (v0.13.0): mixer groups and sidechain. Tracks can go into a group with its own
+effects, fader, mute and solo; the compressor, and plugins that have a sidechain input,
+can be keyed by another track. Projects are format 9 and co-op speaks protocol 4:
+everyone in a session needs the same version and the server must be updated too.
+
 ## Building
 
 ### Requirements
@@ -268,6 +273,11 @@ Takes: set a loop region, switch Loop on (Punch off) and record. It starts at th
 start and goes round until you stop; audio and MIDI tracks alike. The clip plays the last
 complete pass; its "3/4" tag opens the list, and T / Shift+T step through the takes of the
 selected clips (undoable).
+
+Groups and sidechain: Track > New Group, or the output button at the top of a track's mixer
+strip, sends tracks into a group; the group strip has its own effects, fader, mute and solo
+(S). In a compressor's window, or a plugin's that has a sidechain input, "Sidechain:"
+chooses the track it listens to (the track is tapped after its effects, before its fader).
 
 Effects, buses and automation:
 

@@ -1,6 +1,7 @@
 #include "daw/ui/desktop/PluginEditorWindow.h"
 
 #include "daw/ui/desktop/PresetButton.h"
+#include "daw/ui/desktop/SidechainButton.h"
 
 #include "daw/controller/PluginCatalogue.h"
 #include "daw/engine/plugins/PluginEffect.h"
@@ -47,8 +48,10 @@ public:
         , effectId(effect)
         , loads(pluginLoads)
         , presets(sessionToEdit, effect)
+        , sidechain(sessionToEdit, effect)
     {
         addAndMakeVisible(presets);
+        addChildComponent(sidechain);
         ThemedLookAndFeel::setFontRole(title, appearance::FontRole::heading);
         addAndMakeVisible(title);
         ThemedLookAndFeel::setFontRole(info, appearance::FontRole::caption);
@@ -119,6 +122,16 @@ public:
             facts.add("CPU " + percent(cost->average));
         info.setText(facts.joinIntoString("  |  "), juce::dontSendNotification);
 
+        // A plugin says whether it takes a sidechain only once loaded.
+        const bool keyed = plugin != nullptr && session.takesSidechain(effectId);
+        if (keyed)
+            sidechain.refresh();
+        if (keyed != sidechain.isVisible())
+        {
+            sidechain.setVisible(keyed);
+            resized();
+        }
+
         const bool isSlow = cost != nullptr && cost->slow;
         if (isSlow)
             slow.setText(cost->average > controller::PluginLoads::slowAverage
@@ -174,6 +187,11 @@ public:
             failure.setBounds(second.removeFromRight(240));
         if (slow.isVisible())
             slow.setBounds(second.removeFromRight(240));
+        if (sidechain.isVisible())
+        {
+            sidechain.setBounds(second.removeFromRight(170));
+            second.removeFromRight(6);
+        }
         info.setBounds(second);
 
         auto bodyArea = getLocalBounds().withTrimmedTop(headerHeight);
@@ -308,6 +326,7 @@ private:
     const model::ObjectId effectId;
     const controller::PluginLoads& loads;
     PresetButton presets;
+    SidechainButton sidechain;
     std::shared_ptr<engine::plugins::PluginEffect> plugin; // outlives its editor
     controller::PluginStatus status = controller::PluginStatus::loading;
     std::unique_ptr<juce::AudioProcessorEditor> editor;

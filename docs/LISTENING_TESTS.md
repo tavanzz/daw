@@ -449,3 +449,21 @@ dragging on the ruler, press Loop, switch Click on and keep Punch off.
 | 167 | On a clip with takes: trim its start a little, split it at the playhead, and give each half a different take. | Each half plays its own take, in time. |
 | 168 | Record a looped take, do not save, force-quit (Cmd+Option+Esc), reopen and Recover. | The clip comes back with all its takes. |
 | 169 | Switch Loop off and record. | Recording runs straight on, as before. |
+
+## Phase 13 checks (groups and sidechain)
+
+Use three tracks with sound: a kick or other short, regular hits, and two sustained sounds.
+
+| # | Do | You should hear / see |
+|---|----|------------------------|
+| 170 | In the mixer, give the two sustained tracks the output "New Group" (then the same group). | They sound exactly as before. A group strip appears with their sum on its meter. |
+| 171 | Lower the group's fader, mute it, solo it (S), then take these back. | Both tracks follow together; solo leaves only the group's tracks. No clicks. |
+| 172 | Put a compressor or a reverb on the group. | It acts on the two tracks together, not on the kick. |
+| 173 | Switch a track's output between the group and the master while playing. | A clean change, without a click or a jump in level (with no group effects). |
+| 174 | Put a compressor on a sustained track, open it, set Sidechain to the kick, threshold -30 dB, ratio 8, release 150 ms. | The sound ducks on every hit, in time with it, and comes back between hits. |
+| 175 | Lower the kick's fader, then mute the kick. | With the fader down the ducking stays the same; with the kick muted it stops. |
+| 176 | With a plugin that has a sidechain input (for example a compressor you own), choose the kick as its sidechain and enable the external key inside the plugin. | The plugin reacts to the kick. Without a source it behaves as before. |
+| 177 | Export the mix and compare with playback; save, close and reopen. | The export ducks the same way; groups, outputs and sidechains come back. |
+
+Anything else (a level change from just grouping, a late or early duck, a click) is a bug:
+note the check number and what you did.

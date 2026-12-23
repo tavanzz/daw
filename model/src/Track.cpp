@@ -318,6 +318,19 @@ void Track::removeClip(int index, juce::UndoManager* undoManager)
         state.removeChild(index, undoManager);
 }
 
+ObjectId Track::getOutput() const
+{
+    return static_cast<ObjectId>(state.getProperty(ids::output, juce::int64{0}));
+}
+
+void Track::setOutput(ObjectId groupId, juce::UndoManager* undoManager)
+{
+    if (groupId == 0)
+        state.removeProperty(ids::output, undoManager);
+    else
+        state.setProperty(ids::output, groupId, undoManager);
+}
+
 EffectList Track::getEffects() const
 {
     return EffectList(state.getChildWithName(ids::effects));

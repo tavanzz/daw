@@ -33,6 +33,17 @@ struct MixState
         renders longer stretches in pieces. */
     static constexpr int defaultBusBlockSize = 4096;
 
+    /** How one effect of a chain gets its key, one per slot: the audio it works on is
+        delayed if the key arrives later than it, the key if it arrives earlier. */
+    struct Key
+    {
+        int source = -1; ///< where the key track is in keyInputs (in pairs); -1: none
+        int audioDelay = 0;
+        int keyDelay = 0;
+        dsp::DelayLine audio;
+        dsp::DelayLine key;
+    };
+
     struct TrackGains
     {
         dsp::GainRamp left;
@@ -42,6 +53,9 @@ struct MixState
         // monitoring switches; one is at 1 when the other is at 0.
         dsp::GainRamp timeline;
         dsp::GainRamp input{0.0f};
+
+        // Into the mix (1) or not (0): crossfades with the send to a group.
+        dsp::GainRamp mix{1.0f};
 
         // From the fixed gains (0) to automation (1), when automation starts.
         dsp::GainRamp automationBlend{0.0f};
@@ -55,7 +69,11 @@ struct MixState
         };
         std::vector<Send> sends; ///< one per send, same order
 
-        int latency = 0;     ///< of the inserts
+        std::vector<Key> keys; ///< one per insert slot, or empty
+        int keySlot = -1;      ///< where this track goes in keyInputs, if it keys anything
+        dsp::GainRamp keyGain; ///< 0 when muted
+
+        int latency = 0;     ///< of the inserts, and of waiting for keys
         int outputDelay = 0; ///< to reach the master aligned
         dsp::DelayLine output;
 
@@ -72,6 +90,8 @@ struct MixState
         dsp::GainRamp right;
         dsp::GainRamp automationBlend{0.0f};
 
+        std::vector<Key> keys;
+        int chainLatency = 0; ///< of the inserts, and of waiting for keys
         int inputLatency = 0; ///< what its sends are aligned to: A(b)
         int outputDelay = 0;
         dsp::DelayLine output;
@@ -84,6 +104,11 @@ struct MixState
 
     /** Two channels per bus: what its sends add up to in the stretch being mixed. */
     juce::AudioBuffer<float> busInputs;
+
+    /** Two channels per key track: its signal, after its inserts. */
+    juce::AudioBuffer<float> keyInputs;
+    std::vector<int> order; ///< the tracks as rendered: keys before what they key
+    std::vector<Key> masterKeys;
 
     int mixLatency = 0; ///< M: where tracks and buses meet at the master
     int latency = 0;    ///< how far the output lags the timeline read
@@ -114,6 +139,12 @@ struct MixState
                                       const Arrangement& previousArrangement,
                                       const Arrangement& arrangement) const noexcept;
 
+private:
+    static void adoptKeys(std::vector<Key>& keys, const EffectChain& chain,
+                          std::vector<Key>& previousKeys,
+                          const EffectChain& previousChain) noexcept;
+
+public:
     /** True while any track plays some of its input. */
     [[nodiscard]] bool isHearingInput() const noexcept;
 };
@@ -248,7 +279,8 @@ private:
     void processChain(const EffectChain& chain, const Arrangement& arrangement,
                       float* const* channels, int numSamples, juce::int64 timelineStart,
                       const MixContext& context, int latency,
-                      midi::EventSpan events = {}) noexcept;
+                      midi::EventSpan events = {}, std::vector<MixState::Key>* keys = nullptr,
+                      const juce::AudioBuffer<float>* keyInputs = nullptr) noexcept;
     void gatherNotes(const ArrangementTrack& track, MixState::TrackGains& gains,
                      juce::int64 timelineStart, int numSamples, const MixContext& context,
                      bool vanishing) noexcept;
@@ -281,6 +313,7 @@ private:
     juce::AudioBuffer<float> oldClips;     // its previous clips, while crossfading
     juce::AudioBuffer<float> underScratch; // what a crossfading clip lets through
     juce::AudioBuffer<float> sendScratch;  // one send at a time
+    juce::AudioBuffer<float> keyScratch;   // one effect's key, delayed
     std::vector<float> gainScratch;
     std::vector<float> leftGains;      // per sample, while automated
     std::vector<float> rightGains;

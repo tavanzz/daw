@@ -207,14 +207,14 @@ TEST_CASE("The library scans its folders once, keeps what it found and scans wha
         daw::controller::PluginLibrary library(options);
         library.getCatalogue().setCustomFolders("VST3", folders);
         REQUIRE(library.scanAndWait(false, 60000));
-        CHECK(library.getCatalogue().getPlugins().size() == 4);
+        CHECK(library.getCatalogue().getPlugins().size() == 5);
         CHECK(library.getCatalogue().getBlocked().size() == 2);
         CHECK(options.catalogueFile.existsAsFile());
     }
 
     // Read back from its file: nothing new, nothing to scan.
     daw::controller::PluginLibrary library(options);
-    CHECK(library.getCatalogue().getPlugins().size() == 4);
+    CHECK(library.getCatalogue().getPlugins().size() == 5);
     CHECK(library.getCatalogue().getCustomFolders("VST3") == folders);
     library.scan();
     CHECK_FALSE(library.isScanning());

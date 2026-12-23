@@ -1157,7 +1157,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                        deleteSelection,  playPause,       stop,          toggleLoop,    toggleSnap,
                        zoomIn,           zoomOut,         zoomToFit,     toggleMixer,   record,
                        discardRecording, toggleMetronome, toggleCountIn, togglePunch,
-                       newBus,           toggleAutomation, showThemePreviews, showAnimations,
+                       newBus,           newGroup,         toggleAutomation, showThemePreviews, showAnimations,
                        toggleAllAnimations, newMidiTrack, duplicate, togglePianoRoll,
                        quantiseNotes,    exportMidi,      panic, togglePluginBrowser, openWithoutPlugins, showPluginManager,
                        openLogFolder, showAbout, checkForUpdates, toggleCheckAtLaunch,
@@ -1233,6 +1233,9 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case newBus:
         result.setInfo("New Bus", "Adds an aux bus for tracks to send to", "Track", 0);
         result.addDefaultKeypress('t', shiftCommand);
+        break;
+    case newGroup:
+        result.setInfo("New Group", "Adds a group bus that tracks can go into", "Track", 0);
         break;
     case toggleAutomation:
         result.setInfo("Automation", "Shows or hides the automation over the tracks", "View", 0);
@@ -1518,6 +1521,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case redo:
     case newTrack:
     case newBus:
+    case newGroup:
     case newMidiTrack:
     case duplicate:
     case deleteSelection:
@@ -1615,6 +1619,10 @@ bool MainComponent::perform(const InvocationInfo& info)
         break;
     case exportMidi:
         chooseMidiExport();
+        break;
+    case newGroup:
+        session.addGroup();
+        showMixer(true);
         break;
     case newBus:
         session.addBus();

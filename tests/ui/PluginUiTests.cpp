@@ -11,6 +11,7 @@
 #include "daw/ui/desktop/EffectSlots.h"
 #include "daw/ui/desktop/MainComponent.h"
 #include "daw/ui/desktop/PluginEditorWindow.h"
+#include "daw/ui/desktop/SidechainButton.h"
 #include "daw/ui/desktop/PluginManagerPanel.h"
 #include "support/TestAudioFiles.h"
 #include "support/TestPlugins.h"
@@ -48,7 +49,7 @@ void addTestPlugins(controller::PluginCatalogue& catalogue)
 {
     juce::AudioPluginFormatManager formats;
     juce::addHeadlessDefaultFormatsToManager(formats);
-    for (const auto* kind : {"Gain", "Synth"})
+    for (const auto* kind : {"Gain", "Synth", "Sidechain"})
     {
         const controller::ScanItem item{"VST3", test::testVst3(kind).getFullPathName()};
         auto outcome = controller::scanItem(formats, item, {});
@@ -184,6 +185,42 @@ TEST_CASE("A plugin opens in a window of its own, where it was last", "[ui][plug
     studio.session.removeEffect(second);
     editors.refresh(0.05);
     CHECK(editors.find(second) == nullptr);
+}
+
+TEST_CASE("A plugin with a sidechain offers a source in its window", "[ui][plugins][sidechain]")
+{
+    PluginStudio studio;
+    const auto kick = studio.session.addTrack("Kick");
+    const auto keyed = studio.session.addPlugin(ChainOwner::track(studio.track), studio.description("Sidechain"));
+    REQUIRE(keyed != 0);
+    studio.settle();
+    Desktop desktop(studio.session);
+    auto& editors = desktop.view.getEffectEditorsForTesting();
+
+    editors.open(keyed);
+    editors.refresh(0.05);
+    auto* window = editors.find(keyed);
+    REQUIRE(window != nullptr);
+    const auto sourceButton = [&window] {
+        ui::desktop::SidechainButton* found = nullptr;
+        for (auto* child : window->getContentComponent()->getChildren())
+            if (auto* button = dynamic_cast<ui::desktop::SidechainButton*>(child); button != nullptr && button->isVisible())
+                found = button;
+        return found;
+    };
+    REQUIRE(sourceButton() != nullptr);
+    CHECK(sourceButton()->getButtonText() == "Sidechain: none");
+    studio.session.setSidechain(keyed, kick);
+    editors.refresh(0.05);
+    CHECK(sourceButton()->getButtonText() == "Sidechain: Kick");
+
+    // A plugin without a second input has no such button.
+    editors.open(studio.gain);
+    editors.refresh(0.05);
+    window = editors.find(studio.gain);
+    REQUIRE(window != nullptr);
+    CHECK(sourceButton() == nullptr);
+    editors.closeAll();
 }
 
 TEST_CASE("A plugin's window shows a placeholder while it is missing or kept from loading",
@@ -389,7 +426,7 @@ TEST_CASE("The Plugin Manager lists plugins, those not loaded and the folders se
     REQUIRE(studio.library.update());
 
     ui::desktop::PluginManagerPanel panel(studio.library);
-    CHECK(panel.getNumPluginRows() == 2);
+    CHECK(panel.getNumPluginRows() == 3);
     CHECK(panel.getNumNotLoadedRows() == 1);
 
     // A folder of the user's own comes after the defaults, and goes again.

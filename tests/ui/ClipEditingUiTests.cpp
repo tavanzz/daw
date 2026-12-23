@@ -1,6 +1,7 @@
 // The timeline's clip editing: fade handles, the gain tag and the split and clipboard
 // commands, in every theme.
 
+#include "daw/ui/desktop/EffectEditorWindow.h"
 #include "daw/ui/desktop/MainComponent.h"
 #include "daw/ui/desktop/ThemedLookAndFeel.h"
 #include "daw/ui/desktop/TrackLanes.h"
@@ -169,4 +170,39 @@ TEST_CASE("A clip with takes shows which plays, and T steps through them, in eve
     const auto after = session.findMidiClip(clipId)->getNotes();
     CHECK(after[0] == before[0]);
     CHECK(after[1].start != before[1].start);
+}
+
+TEST_CASE("Groups, outputs and sidechains show in the mixer and editors in every theme", "[ui][groups]")
+{
+    engine::Engine engine;
+    engine.prepare(48000.0, 512);
+    controller::Session session{engine, {engine::io::DiskStreamer::Mode::manual}};
+    session.setSampleRate(48000.0);
+    const auto kick = session.addTrack();
+    const auto bass = session.addTrack();
+    const auto group = session.addGroup();
+    session.addBus("Room");
+    session.setTrackOutput(kick, group);
+    const auto compressor = session.addEffect(controller::ChainOwner::track(bass), "compressor");
+    session.setSidechain(compressor, kick);
+
+    ThemeManager themes{{}};
+    juce::AudioDeviceManager devices;
+    juce::ApplicationCommandManager commands;
+    MainComponent view(session, devices, commands, themes);
+    commands.registerAllCommandsForTarget(&view);
+    commands.setFirstCommandTarget(&view);
+    view.setSize(1200, 800);
+    ui::desktop::EffectEditorWindow editor(session, compressor);
+
+    for (int index = 0; index < 3; ++index)
+    {
+        REQUIRE(commands.invokeDirectly(MainComponent::firstTheme + index, false));
+        REQUIRE(commands.invokeDirectly(MainComponent::newGroup, false)); // shows the mixer
+        session.undo();
+        session.update();
+        editor.refresh(0.1);
+        writeSnapshot(view, "groups-" + themes.getTheme().id);
+        writeSnapshot(*editor.getContentComponent(), "sidechain-" + themes.getTheme().id);
+    }
 }

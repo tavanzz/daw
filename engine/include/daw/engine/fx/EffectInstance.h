@@ -82,6 +82,9 @@ struct SlotContext
     /** Where the automation may step, sorted offsets within (0, the stretch's length)
         (see ProcessBlock::breakpoints). */
     std::span<const int> breakpoints;
+
+    /** The stretch's sidechain (two channels), or null. */
+    const float* const* sidechain = nullptr;
 };
 
 /**

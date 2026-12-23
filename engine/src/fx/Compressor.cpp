@@ -37,6 +37,7 @@ Compressor::Compressor()
 {
     description.type = typeId;
     description.name = "Compressor";
+    description.takesSidechain = true;
     description.parameters = {
         parameter("threshold", "Threshold", "dB", -60.0f, 0.0f, -18.0f),
         parameter("ratio", "Ratio", ":1", 1.0f, 20.0f, 4.0f, ParameterScale::logarithmic),
@@ -90,12 +91,16 @@ void Compressor::process(const ProcessBlock& block) noexcept
 
     for (int i = 0; i < block.numSamples; ++i)
     {
+        // The level comes from the sidechain if there is one.
         double peak = 0.0;
         for (int channel = 0; channel < numChannels; ++channel)
-            peak = std::max(peak, static_cast<double>(std::abs(block.channels[channel][i])));
+            peak = std::max(peak, static_cast<double>(std::abs(
+                                      block.sidechain != nullptr ? block.sidechain[channel][i]
+                                                                 : block.channels[channel][i])));
 
-        // Silence in and nothing left to release: nothing to do.
-        if (juce::exactlyEqual(peak, 0.0) && smoothed < 1.0e-6)
+        // Silence in and nothing left to release: nothing to do. (A silent key says
+        // nothing about the input.)
+        if (block.sidechain == nullptr && juce::exactlyEqual(peak, 0.0) && smoothed < 1.0e-6)
         {
             smoothed = 0.0;
             continue;

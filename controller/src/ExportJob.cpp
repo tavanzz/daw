@@ -192,14 +192,15 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
     for (std::size_t i = 0; i < arrangement->tracks.size(); ++i)
     {
         const auto id = arrangement->tracks[i].id;
-        if (arrangement->tracks[i].heard)
+        // A grouped track is in its group's stem, so that the stems add up to the mix.
+        if (arrangement->tracks[i].heard && arrangement->tracks[i].toMix)
             stems.push_back({id, false, project.getTrack(project.indexOfTrack(id)).getName()});
     }
     for (const auto& bus : arrangement->buses)
     {
         const bool fed = std::any_of(
             arrangement->tracks.begin(), arrangement->tracks.end(), [&bus](const auto& track) {
-                return std::any_of(track.sends.begin(), track.sends.end(),
+                return track.heard && std::any_of(track.sends.begin(), track.sends.end(),
                                    [&bus](const auto& send) { return send.bus == bus.id; });
             });
         if (fed && (bus.leftGain > 0.0f || bus.rightGain > 0.0f))
@@ -249,6 +250,37 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
             for (auto& track : one->tracks)
                 track.sends.clear();
             one->buses.clear();
+        }
+
+        // Tracks that key an effect of what is left stay, unheard.
+        {
+            std::vector<juce::int64> wanted;
+            const auto need = [&wanted](const engine::EffectChain& chain) {
+                for (const auto& slot : chain.slots)
+                    if (slot.sidechain != 0)
+                        wanted.push_back(slot.sidechain);
+            };
+            for (const auto& track : one->tracks)
+                need(track.inserts);
+            for (const auto& bus : one->buses)
+                need(bus.inserts);
+            const auto full = wanted.empty() ? nullptr : build();
+            for (std::size_t w = 0; w < wanted.size(); ++w)
+            {
+                const auto is = [id = wanted[w]](const auto& track) { return track.id == id; };
+                if (std::any_of(one->tracks.begin(), one->tracks.end(), is))
+                    continue;
+                const auto found = std::find_if(full->tracks.begin(), full->tracks.end(), is);
+                if (found == full->tracks.end())
+                    continue;
+                found->toMix = false;
+                found->sends.clear();
+                need(found->inserts);
+                one->tracks.push_back(std::move(*found));
+            }
+            // What they read stays alive with the full arrangement's sources.
+            if (full != nullptr)
+                one->sources.insert(one->sources.end(), full->sources.begin(), full->sources.end());
         }
 
         ++number;

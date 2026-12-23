@@ -7,6 +7,7 @@
 #include "support/TestAudioFiles.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
 #include <vector>
@@ -559,4 +560,172 @@ TEST_CASE("Converting an MP3 keeps its whole length, with or without a length he
         CHECK(last >= length - 100);
         CHECK(last < length + 2400);
     }
+}
+
+TEST_CASE("A group is heard, soloed, muted and exported as one stem", "[controller][groups]")
+{
+    TemporaryDirectory directory;
+    const auto write = [&directory](const juce::String& name, int seed) {
+        const auto file = directory.file(name);
+        juce::AudioBuffer<float> samples(2, 24000);
+        juce::Random random(seed);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int i = 0; i < samples.getNumSamples(); ++i)
+                samples.setSample(channel, i, (random.nextFloat() - 0.5f) * 0.4f);
+        REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate,
+                                          32, true));
+        return file;
+    };
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({write("kick.wav", 1), write("snare.wav", 2), write("bass.wav", 3)}, 0);
+    REQUIRE(session.waitForLoads(30000));
+
+    auto project = session.getProject(); // a handle on the same state
+    auto group = project.addGroup("Drums");
+    group.setVolume(0.5);
+    project.getTrack(0).setOutput(group.getId());
+    project.getTrack(1).setOutput(group.getId());
+    session.update();
+
+    // Soloing the group silences the bass; muting it, its members.
+    group.setSoloed(true);
+    CHECK(project.isTrackAudible(0));
+    CHECK_FALSE(project.isTrackAudible(2));
+    group.setSoloed(false);
+
+    daw::controller::ExportSettings settings;
+    settings.file = directory.file("Song.wav");
+    settings.bitsPerSample = 32;
+    settings.sampleRate = sampleRate;
+    settings.stems = true;
+    daw::controller::ExportJob job(session, settings);
+    REQUIRE(job.run().result.wasOk());
+    const auto folder = job.getWrittenTo();
+
+    const auto read = [](const juce::File& file) {
+        const auto loaded = daw::engine::io::loadAudioFile(file, sampleRate);
+        REQUIRE(loaded.succeeded());
+        return loaded.audio->samples;
+    };
+    // The bass alone, then the group: its two tracks have no stems of their own.
+    CHECK(folder.getNumberOfChildFiles(juce::File::findFiles) == 2);
+    const auto bass = read(folder.getChildFile("01 bass.wav"));
+    const auto drums = read(folder.getChildFile("02 Drums.wav"));
+
+    settings.stems = false;
+    settings.file = directory.file("Mix.wav");
+    daw::controller::ExportJob whole(session, settings);
+    REQUIRE(whole.run().result.wasOk());
+    const auto mix = read(settings.file);
+    REQUIRE(mix.getNumSamples() == drums.getNumSamples());
+    float difference = 0.0f;
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < mix.getNumSamples(); ++i)
+            difference = std::max(difference,
+                                  std::abs(mix.getSample(channel, i) - bass.getSample(channel, i)
+                                           - drums.getSample(channel, i)));
+    CHECK(difference < 1.0e-6f);
+    CHECK(drums.getMagnitude(0, drums.getNumSamples()) > 0.05f);
+}
+
+TEST_CASE("A sidechain ducks in playback, export and stems, muted keys do not",
+          "[controller][sidechain]")
+{
+    TemporaryDirectory directory;
+    const auto write = [&directory](const juce::String& name, float level) {
+        const auto file = directory.file(name);
+        juce::AudioBuffer<float> samples(2, 24000);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int i = 0; i < samples.getNumSamples(); ++i)
+                samples.setSample(channel, i, (i % 100 < 50) ? level : -level);
+        REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate,
+                                          32, true));
+        return file;
+    };
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({write("kick.wav", 0.8f), write("bass.wav", 0.2f)}, 0);
+    REQUIRE(session.waitForLoads(30000));
+    auto project = session.getProject();
+    auto compressor = project.getTrack(1).getEffects().add("compressor", 0, {});
+    compressor.setParameter("threshold", -40.0);
+    compressor.setParameter("ratio", 20.0);
+    compressor.setParameter("attack", 0.1);
+    compressor.setSidechain(project.getTrack(0).getId());
+    session.update();
+
+    const auto read = [](const juce::File& file) {
+        const auto loaded = daw::engine::io::loadAudioFile(file, sampleRate);
+        REQUIRE(loaded.succeeded());
+        return loaded.audio->samples;
+    };
+    const auto exported = [&](const juce::String& name, bool stems) {
+        daw::controller::ExportSettings settings;
+        settings.file = directory.file(name);
+        settings.bitsPerSample = 32;
+        settings.sampleRate = sampleRate;
+        settings.stems = stems;
+        daw::controller::ExportJob job(session, settings);
+        REQUIRE(job.run().result.wasOk());
+        return stems ? job.getWrittenTo() : settings.file;
+    };
+
+    // The bass alone is ducked far below its 0.2 by the kick, in its stem too.
+    project.getTrack(0).setMuted(false);
+    const auto stems = exported("Song.wav", true);
+    const auto bass = read(stems.getChildFile("02 bass.wav"));
+    CHECK(bass.getMagnitude(12000, 4000) < 0.05f);
+
+    // A muted key says nothing.
+    project.getTrack(0).setMuted(true);
+    session.update();
+    const auto quiet = read(exported("Muted.wav", false));
+    CHECK_THAT(quiet.getMagnitude(12000, 4000), Catch::Matchers::WithinAbs(0.2, 1e-3));
+
+    // Another track's solo does not silence the key.
+    project.getTrack(0).setMuted(false);
+    project.getTrack(1).setSoloed(true);
+    session.update();
+    const auto soloed = read(exported("Soloed.wav", false));
+    CHECK(soloed.getMagnitude(12000, 4000) < 0.05f);
+}
+
+TEST_CASE("Outputs and sidechains are set with undo, never in a circle", "[controller][sidechain]")
+{
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto kick = session.addTrack();
+    const auto bass = session.addTrack();
+    const auto group = session.addGroup();
+    const auto aux = session.addBus("Room");
+    CHECK(session.getProject().getBus(0).isGroup());
+    CHECK(session.getProject().getBus(0).getName() == "Group 1");
+    CHECK(session.addSend(kick, group) == 0); // sends go to aux buses only
+    session.setTrackOutput(kick, aux);        // and outputs to groups only
+    CHECK(session.getProject().getTrack(0).getOutput() == 0);
+    session.setTrackOutput(kick, group);
+    CHECK(session.getProject().getTrack(0).getOutput() == group);
+
+    const auto first = session.addEffect(daw::controller::ChainOwner::track(bass), "compressor");
+    const auto second = session.addEffect(daw::controller::ChainOwner::track(kick), "compressor");
+    const auto delay = session.addEffect(daw::controller::ChainOwner::track(bass), "delay");
+    CHECK_FALSE(session.canSidechain(delay, kick));
+    CHECK_FALSE(session.canSidechain(first, bass)); // itself
+    session.setSidechain(first, kick);
+    CHECK(session.getProject().getTrack(1).getEffects().getEffect(0).getSidechain() == kick);
+    CHECK_FALSE(session.canSidechain(second, bass)); // a circle
+    session.setSidechain(second, bass);
+    CHECK(session.getProject().getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
+
+    session.removeTrack(kick);
+    CHECK(session.getProject().getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
+    session.undo();
+    CHECK(session.getProject().getTrack(1).getEffects().getEffect(0).getSidechain() == kick);
+    session.removeBus(group);
+    CHECK(session.getProject().getTrack(0).getOutput() == 0);
+    session.undo();
+    CHECK(session.getProject().getTrack(0).getOutput() == group);
 }

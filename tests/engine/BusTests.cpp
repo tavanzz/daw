@@ -114,6 +114,35 @@ Output render(Mixer& mixer, const Arrangement& arrangement, MixState& state,
     return output;
 }
 
+// Adds half its key to its input, so that the output shows when the key arrives.
+class KeyProbe final : public daw::engine::fx::Effect
+{
+public:
+    KeyProbe()
+    {
+        description.type = "keyProbe";
+        description.name = "Key probe";
+        description.takesSidechain = true;
+    }
+    const daw::engine::fx::EffectDescription& getDescription() const noexcept override
+    {
+        return description;
+    }
+    void prepare(const ProcessSetup&) override {}
+    void reset() noexcept override {}
+    void process(const daw::engine::fx::ProcessBlock& block) noexcept override
+    {
+        if (block.sidechain == nullptr)
+            return;
+        for (int channel = 0; channel < block.numChannels; ++channel)
+            for (int i = 0; i < block.numSamples; ++i)
+                block.channels[channel][i] += 0.5f * block.sidechain[channel][i];
+    }
+
+private:
+    daw::engine::fx::EffectDescription description;
+};
+
 bool all(const std::vector<float>& samples, float value, std::size_t from = 0)
 {
     return std::all_of(samples.begin() + static_cast<std::ptrdiff_t>(from), samples.end(),
@@ -320,4 +349,160 @@ TEST_CASE("A bus with effects rings on after the transport stops", "[engine][bus
     CHECK(samples[2999] == 0.5f);
     CHECK(samples[3000] == 0.0f);
     CHECK(heapOperations == 0);
+}
+
+TEST_CASE("A track in a group goes through the group and not into the mix", "[engine][bus][groups]")
+{
+    const auto group = [](float groupGain, int latency) {
+        auto arrangement = tracksOf({0.25f, 0.5f});
+        auto& bus = addBus(*arrangement, 10, groupGain, groupGain);
+        if (latency > 0)
+            bus.inserts.slots.push_back(effect(std::make_unique<LatencyEffect>(latency)));
+        arrangement->tracks[0].toMix = false;
+        addSend(*arrangement, 0, ArrangementSend::outputSendId(1), 10, 1.0f, false);
+        return arrangement;
+    };
+
+    for (const int latency : {0, 100})
+    {
+        const auto arrangement = group(0.5f, latency);
+        Mixer mixer;
+        mixer.prepare(sampleRate, 512);
+        auto state = MixState::startingAt(*arrangement, 512);
+        const auto output = render(mixer, *arrangement, state, 0, 2048, 512);
+        const auto& left = output.left;
+        const auto& right = output.right;
+        CHECK(output.heapOperations == 0);
+        // Both arrive together, after the group's latency.
+        CHECK(state.latency == latency);
+        if (latency > 0)
+            CHECK(left[static_cast<std::size_t>(latency - 1)] == 0.0f);
+        CHECK_THAT(left[static_cast<std::size_t>(latency)], WithinAbs(0.25 * 0.5 + 0.5, 1e-6));
+        CHECK_THAT(right[2047], WithinAbs(0.625, 1e-6));
+    }
+}
+
+TEST_CASE("Moving a track into and out of a group while playing does not jump",
+          "[engine][bus][groups]")
+{
+    // The group is neutral, so the mix must stay the same all through.
+    const auto make = [](bool grouped) {
+        auto arrangement = tracksOf({0.25f, 0.5f});
+        addBus(*arrangement, 10);
+        if (grouped)
+        {
+            arrangement->tracks[0].toMix = false;
+            addSend(*arrangement, 0, ArrangementSend::outputSendId(1), 10, 1.0f, false);
+        }
+        return arrangement;
+    };
+    const bool intoGroup = GENERATE(true, false);
+    const auto before = make(!intoGroup);
+    auto after = make(intoGroup);
+    if (!intoGroup)
+    {
+        // What the controller's FadeOutKeeper keeps: the way into the group, at 0.
+        addSend(*after, 0, ArrangementSend::outputSendId(1), 10, 0.0f, false);
+    }
+    else
+    {
+        CHECK_FALSE(after->tracks[0].toMix);
+    }
+
+    Mixer mixer;
+    mixer.prepare(sampleRate, 512);
+    auto first = MixState::startingAt(*before, 512);
+    CHECK(render(mixer, *before, first, 0, 512, 512).heapOperations == 0);
+    auto second = MixState::startingAt(*after, 512);
+    second.continueFrom(first, *before, *after, rampLength);
+    for (int block = 0; block < 4; ++block)
+    {
+        const auto output = render(mixer, *after, second, 512 * (block + 1), 512, 512);
+        CHECK(output.heapOperations == 0);
+        for (const float sample : output.left)
+            REQUIRE_THAT(sample, WithinAbs(0.75, 1e-5));
+    }
+}
+
+TEST_CASE("A sidechain key arrives with the audio it keys, to the sample", "[engine][sidechain]")
+{
+    // Both tracks start at sample 1000; only the keyed one is heard (the key's fader is
+    // down), so the mix must step straight from silence to 0.25 + 0.5 * 0.5.
+    const int keyLatency = GENERATE(0, 77);
+    const int beforeLatency = GENERATE(0, 30, 200);
+    const int keyedOn = GENERATE(0, 1, 2); // the track, a bus, the master
+    const int blockSize = GENERATE(64, 512);
+    CAPTURE(keyLatency, beforeLatency, keyedOn, blockSize);
+
+    auto arrangement = tracksOf({0.25f, 0.5f});
+    for (auto& track : arrangement->tracks)
+    {
+        track.segments.front().start = 1000;
+        track.segments.front().end = 5000;
+    }
+    arrangement->tracks[1].leftGain = 0.0f;
+    arrangement->tracks[1].rightGain = 0.0f;
+    if (keyLatency > 0)
+        arrangement->tracks[1].inserts.slots.push_back(
+            effect(std::make_unique<LatencyEffect>(keyLatency)));
+
+    auto probe = effect(std::make_unique<KeyProbe>());
+    probe.sidechain = 2;
+    auto* chain = &arrangement->tracks[0].inserts;
+    if (keyedOn == 1)
+    {
+        auto& bus = addBus(*arrangement, 10);
+        arrangement->tracks[0].toMix = false;
+        addSend(*arrangement, 0, ArrangementSend::outputSendId(1), 10, 1.0f, false);
+        chain = &bus.inserts;
+    }
+    else if (keyedOn == 2)
+    {
+        chain = &arrangement->masterInserts;
+    }
+    if (beforeLatency > 0)
+        chain->slots.push_back(effect(std::make_unique<LatencyEffect>(beforeLatency)));
+    chain->slots.push_back(std::move(probe));
+
+    Mixer mixer;
+    mixer.prepare(sampleRate, blockSize);
+    auto state = MixState::startingAt(*arrangement, 128);
+    // The key track counts where everything meets, though it is not heard: the master's
+    // own effects come after that.
+    CHECK(state.latency == (keyedOn == 2 ? keyLatency + beforeLatency
+                                         : std::max(keyLatency, beforeLatency)));
+    const auto output = render(mixer, *arrangement, state, 0, 2048, blockSize);
+    CHECK(output.heapOperations == 0);
+    const auto onset = static_cast<std::size_t>(1000 + state.latency);
+    for (std::size_t i = 0; i < output.left.size(); ++i)
+    {
+        CAPTURE(i);
+        REQUIRE_THAT(output.left[i], WithinAbs(i < onset ? 0.0 : 0.5, 1e-6));
+    }
+}
+
+TEST_CASE("A muted key is silent, and keys in a circle are left out", "[engine][sidechain]")
+{
+    auto arrangement = tracksOf({0.25f, 0.5f});
+    auto first = effect(std::make_unique<KeyProbe>());
+    first.sidechain = 2;
+    auto second = effect(std::make_unique<KeyProbe>());
+    second.sidechain = 1;
+    arrangement->tracks[0].inserts.slots.push_back(std::move(first));
+    arrangement->tracks[1].inserts.slots.push_back(std::move(second));
+
+    Mixer mixer;
+    mixer.prepare(sampleRate, 512);
+    {
+        // The circle: one of the two keys works, always the same one.
+        auto state = MixState::startingAt(*arrangement, 512);
+        const auto output = render(mixer, *arrangement, state, 0, 512, 512);
+        CHECK_THAT(output.left.back(), WithinAbs((0.25 + 0.5 * (0.5 + 0.0)) + 0.5, 1e-6));
+    }
+    arrangement->tracks[1].muted = true;
+    arrangement->tracks[1].leftGain = 0.0f;
+    arrangement->tracks[1].rightGain = 0.0f;
+    auto state = MixState::startingAt(*arrangement, 512);
+    const auto output = render(mixer, *arrangement, state, 0, 512, 512);
+    CHECK_THAT(output.left.back(), WithinAbs(0.25, 1e-6));
 }

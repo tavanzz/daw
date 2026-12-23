@@ -63,8 +63,23 @@ std::variant<PluginLayout, juce::String> setUpStereoLayout(juce::AudioPluginInst
     {
         const auto candidate = candidates[static_cast<std::size_t>(i)];
         const auto layout = mainBusesOnly(plugin, candidate.inputs, candidate.outputs);
-        if (plugin.checkBusesLayoutSupported(layout) && plugin.setBusesLayout(layout))
-            return candidate;
+        if (!plugin.checkBusesLayoutSupported(layout) || !plugin.setBusesLayout(layout))
+            continue;
+
+        // An effect's second input bus is its sidechain, in stereo or else mono.
+        auto result = candidate;
+        if (!instrument && plugin.getBusCount(true) > 1)
+            for (const int channels : {2, 1})
+            {
+                auto keyed = layout;
+                keyed.inputBuses.set(1, channelsFor(channels));
+                if (plugin.checkBusesLayoutSupported(keyed) && plugin.setBusesLayout(keyed))
+                {
+                    result.sidechain = channels;
+                    break;
+                }
+            }
+        return result;
     }
 
     // None was accepted as asked: keep what it has, if two channels or fewer.

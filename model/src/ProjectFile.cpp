@@ -52,6 +52,9 @@ constexpr const char* fadeIn = "fadeIn";
 constexpr const char* fadeOut = "fadeOut";
 constexpr const char* takes = "takes";
 constexpr const char* take = "take";
+constexpr const char* group = "group";
+constexpr const char* output = "output";
+constexpr const char* sidechain = "sidechain";
 constexpr const char* length = "length";
 constexpr const char* input = "input";
 constexpr const char* channel = "channel";
@@ -299,11 +302,18 @@ juce::var migrateVersion7To8(juce::var root)
     return root;
 }
 
+// Version 9 (Phase 13) adds group buses ("group", "solo"), tracks' "output" and effects'
+// "sidechain", left out otherwise: nothing to change.
+juce::var migrateVersion8To9(juce::var root)
+{
+    return root;
+}
+
 // The migration chain of this build: entry i upgrades format version i + 1 to i + 2.
 // When the format changes, bump currentFormatVersion and append a migration.
 constexpr std::array<FormatMigration, currentFormatVersion - 1> migrations{
     migrateVersion1To2, migrateVersion2To3, migrateVersion3To4, migrateVersion4To5,
-    migrateVersion5To6, migrateVersion6To7, migrateVersion7To8};
+    migrateVersion5To6, migrateVersion6To7, migrateVersion7To8, migrateVersion8To9};
 static_assert(migrations.size() + 1 == static_cast<std::size_t>(currentFormatVersion));
 
 LoadedProject failure(int fileFormatVersion, const juce::String& message)
@@ -367,6 +377,8 @@ juce::var effectToJson(const Effect& effect, const juce::File& projectDirectory)
     if (const auto extra = effect.getExtraState(); !extra.isEmpty())
         object.getDynamicObject()->setProperty(
             json::data, juce::Base64::toBase64(extra.getData(), extra.getSize()));
+    if (effect.getSidechain() != 0)
+        object.getDynamicObject()->setProperty(json::sidechain, effect.getSidechain());
     return object;
 }
 
@@ -518,6 +530,8 @@ juce::String toJson(const Project& project, const juce::File& projectDirectory)
         }
         object->setProperty(json::monitoring, toString(track.getMonitoring()));
         object->setProperty(json::armed, track.isArmed());
+        if (track.getOutput() != 0)
+            object->setProperty(json::output, track.getOutput());
         object->setProperty(json::effects, effectsToJson(track.getEffects(), projectDirectory));
         object->setProperty(json::sends, sends);
         object->setProperty(json::automation, automationToJson(track.getAutomation()));
@@ -529,7 +543,7 @@ juce::String toJson(const Project& project, const juce::File& projectDirectory)
     for (int b = 0; b < project.getNumBuses(); ++b)
     {
         const auto bus = project.getBus(b);
-        buses.add(makeObject({
+        auto object = makeObject({
             {json::id, bus.getId()},
             {json::name, bus.getName()},
             {json::volume, bus.getVolume()},
@@ -537,7 +551,12 @@ juce::String toJson(const Project& project, const juce::File& projectDirectory)
             {json::mute, bus.isMuted()},
             {json::effects, effectsToJson(bus.getEffects(), projectDirectory)},
             {json::automation, automationToJson(bus.getAutomation())},
-        }));
+        });
+        if (bus.isGroup())
+            object.getDynamicObject()->setProperty(json::group, true);
+        if (bus.isSoloed())
+            object.getDynamicObject()->setProperty(json::solo, true);
+        buses.add(object);
     }
 
     const auto tempoMap = project.getTempoMap();
@@ -685,6 +704,7 @@ bool isNumber(const juce::var& value)
 // What an effect's JSON says, checked.
 struct EffectFields
 {
+    juce::int64 sidechain = 0;
     juce::String type;
     bool bypass = false;
     std::vector<std::pair<juce::String, double>> values;
@@ -737,6 +757,10 @@ juce::String readEffectFields(const juce::var& effectJson, const juce::File& pro
     if (!bypass)
         return "an effect bypass is not true or false";
     fields.bypass = *bypass;
+    const auto sidechain = readInteger(effectJson, json::sidechain, 0);
+    if (!sidechain)
+        return "an effect's sidechain is not a track";
+    fields.sidechain = std::max<juce::int64>(0, *sidechain);
 
     const auto& parameters = effectJson[json::parameters];
     if (!parameters.isVoid() && !parameters.isObject())
@@ -791,6 +815,8 @@ void applyEffectFields(Effect effect, const EffectFields& fields, const juce::va
                        std::set<ObjectId>& usedIds)
 {
     effect.setBypassed(fields.bypass);
+    if (fields.sidechain != 0)
+        effect.setSidechain(fields.sidechain);
     if (fields.plugin)
         effect.setPlugin(*fields.plugin);
     effect.setExtraState(fields.extra);
@@ -948,9 +974,14 @@ void removeDanglingReferences(Project& project)
     for (int t = 0; t < project.getNumTracks(); ++t)
     {
         auto track = project.getTrack(t);
+        // Sends go to aux buses only, outputs to groups only.
         for (int i = track.getNumSends() - 1; i >= 0; --i)
-            if (project.indexOfBus(track.getSend(i).getBus()) < 0)
+            if (const int bus = project.indexOfBus(track.getSend(i).getBus());
+                bus < 0 || project.getBus(bus).isGroup())
                 track.removeSend(i);
+        if (const int bus = project.indexOfBus(track.getOutput());
+            track.getOutput() != 0 && (bus < 0 || !project.getBus(bus).isGroup()))
+            track.setOutput(0);
         const auto instrument = track.getInstrument();
         pruneLanes(track.getAutomation(), track.getEffects(),
                    [&track](ObjectId id) { return track.indexOfSend(id) >= 0; }, true,
@@ -965,6 +996,18 @@ void removeDanglingReferences(Project& project)
 
     pruneLanes(project.getMasterAutomation(), project.getMasterEffects(),
                [](ObjectId) { return false; }, false, 0);
+
+    const auto pruneKeys = [&project](EffectList effects) {
+        for (int i = 0; i < effects.getNumEffects(); ++i)
+            if (auto effect = effects.getEffect(i);
+                effect.getSidechain() != 0 && project.indexOfTrack(effect.getSidechain()) < 0)
+                effect.setSidechain(0);
+    };
+    for (int t = 0; t < project.getNumTracks(); ++t)
+        pruneKeys(project.getTrack(t).getEffects());
+    for (int b = 0; b < project.getNumBuses(); ++b)
+        pruneKeys(project.getBus(b).getEffects());
+    pruneKeys(project.getMasterEffects());
 }
 
 } // namespace
@@ -1122,7 +1165,14 @@ LoadedProject detail::fromJson(const juce::String& text, const juce::File& proje
         if ((!name.isVoid() && !name.isString()) || !volume || !pan || !mute)
             return damaged(*version, "a bus name, volume, pan or mute is not valid");
 
-        auto bus = project.addBus(name.toString());
+        const auto group = readBool(busJson, json::group, false);
+        const auto soloed = readBool(busJson, json::solo, false);
+        if (!group || !soloed)
+            return damaged(*version, "a bus's group or solo is not true or false");
+
+        auto bus = *group ? project.addGroup(name.toString()) : project.addBus(name.toString());
+        if (*group && *soloed)
+            bus.setSoloed(true);
         juce::ValueTree(bus.getState()).setProperty(ids::id, acceptId(busJson, usedIds), nullptr);
         bus.setVolume(*volume);
         bus.setPan(*pan);
@@ -1190,6 +1240,11 @@ LoadedProject detail::fromJson(const juce::String& text, const juce::File& proje
         if (*kind == TrackKind::audio)
             track.setInput({static_cast<int>(*inputChannel) - 1, *inputStereo});
         track.setMonitoring(monitoring);
+        const auto output = readInteger(trackJson, json::output, 0);
+        if (!output)
+            return damaged(*version, "a track's output is not valid");
+        if (*output > 0)
+            track.setOutput(*output);
         track.setArmed(*armed);
 
         if (const auto error = readEffects(trackJson, track.getEffects(), projectDirectory, usedIds);

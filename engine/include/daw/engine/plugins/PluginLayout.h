@@ -13,13 +13,15 @@ struct PluginLayout
 {
     int inputs = 0;
     int outputs = 0;
+    int sidechain = 0; ///< channels of an effect's second input bus, its sidechain; 0: none
 
     bool operator==(const PluginLayout&) const = default;
 };
 
 /**
     Message thread, before the plugin is prepared. Sets up a plugin's buses for a
-    stereo track: every bus but the main ones off (no sidechain, no extra outputs),
+    stereo track: every bus but the main ones off (no extra outputs), and for an
+    effect with a second input bus that one on too, as its sidechain;
     then the first layout the plugin accepts of stereo in and out, mono in and
     stereo out, mono in and out (an instrument tries no input first). A mono input
     gets (L + R) / 2, a mono output goes to both channels (see PluginEffect).

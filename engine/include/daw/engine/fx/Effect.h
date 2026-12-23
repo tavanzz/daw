@@ -24,6 +24,9 @@ struct EffectDescription
         before it). It sits first in a MIDI track's chain. */
     bool isInstrument = false;
 
+    /** It can be keyed by another signal (ProcessBlock::sidechain), as a compressor. */
+    bool takesSidechain = false;
+
     /** The keys of the files it plays (a sampler's "sample", a drum sampler's pads),
         which the host loads and hands over with every block (ProcessBlock::samples). */
     std::vector<juce::String> sampleSlots;
@@ -116,6 +119,10 @@ struct ProcessBlock
         a point or the timeline jumps, sorted: where a value may step. Plugin adapters
         cut their calls there, so that the plugin gets each step on its sample. */
     std::span<const int> breakpoints;
+
+    /** For an effect that takesSidechain: the two channels that key it, numSamples
+        long, or null to listen to its own input. */
+    const float* const* sidechain = nullptr;
 };
 
 /**

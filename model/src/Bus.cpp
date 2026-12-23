@@ -64,6 +64,21 @@ void Bus::setMuted(bool shouldBeMuted, juce::UndoManager* undoManager)
     state.setProperty(ids::mute, shouldBeMuted, undoManager);
 }
 
+bool Bus::isGroup() const
+{
+    return static_cast<bool>(state[ids::group]);
+}
+
+bool Bus::isSoloed() const
+{
+    return static_cast<bool>(state[ids::solo]);
+}
+
+void Bus::setSoloed(bool shouldBeSoloed, juce::UndoManager* undoManager)
+{
+    state.setProperty(ids::solo, shouldBeSoloed, undoManager);
+}
+
 EffectList Bus::getEffects() const
 {
     return EffectList(state.getChildWithName(ids::effects));

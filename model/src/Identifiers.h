@@ -75,6 +75,9 @@ inline const juce::Identifier gain{"gain"};
 inline const juce::Identifier fadeIn{"fadeIn"};
 inline const juce::Identifier takes{"takes"}; // "start,start,..." in ticks
 inline const juce::Identifier take{"take"};
+inline const juce::Identifier group{"group"};         // a bus tracks go into
+inline const juce::Identifier output{"output"};       // a track's group
+inline const juce::Identifier sidechain{"sidechain"}; // an effect's key track
 inline const juce::Identifier fadeOut{"fadeOut"};
 inline const juce::Identifier length{"length"};
 

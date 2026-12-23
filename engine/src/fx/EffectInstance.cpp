@@ -297,6 +297,14 @@ void EffectInstance::processPiece(float* const* channels, int numSamples,
             scratch.breakpoints[static_cast<std::size_t>(breakpointCount++)] = at - offset;
     block.breakpoints = std::span<const int>(scratch.breakpoints.data(), static_cast<std::size_t>(breakpointCount));
 
+    const float* key[2] = {};
+    if (context.sidechain != nullptr)
+    {
+        key[0] = context.sidechain[0] + offset;
+        key[1] = context.sidechain[1] + offset;
+        block.sidechain = key;
+    }
+
     effect->process(block);
 
     if (!allFinite(channels, numChannels, numSamples))

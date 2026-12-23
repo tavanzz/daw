@@ -152,6 +152,7 @@ juce::PopupMenu MainWindow::getMenuForIndex(int menuIndex, const juce::String&)
         add(MainComponent::newTrack);
         add(MainComponent::newMidiTrack);
         add(MainComponent::newBus);
+        add(MainComponent::newGroup);
         break;
     case 3:
         add(MainComponent::playPause);

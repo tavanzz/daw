@@ -258,8 +258,18 @@ juce::String RandomProjectEditor::editProject(model::Project& project,
         if (project.getNumTracks() > 0)
         {
             const int index = random.nextInt(project.getNumTracks());
-            if (!allowed(model::EditScope::track(project.getTrack(index).getId())))
+            const auto id = project.getTrack(index).getId();
+            if (!allowed(model::EditScope::track(id)))
                 return "nothing";
+            // The effects it keys lose their key, so their tracks are edited too.
+            for (int track = 0; track < project.getNumTracks(); ++track)
+            {
+                const auto effects = project.getTrack(track).getEffects();
+                for (int e = 0; e < effects.getNumEffects(); ++e)
+                    if (effects.getEffect(e).getSidechain() == id &&
+                        !allowed(model::EditScope::track(project.getTrack(track).getId())))
+                        return "nothing";
+            }
             project.removeTrack(index, undoManager);
             return "remove a track";
         }
@@ -278,7 +288,13 @@ juce::String RandomProjectEditor::editProject(model::Project& project,
         project.setLoopEnabled(!project.isLoopEnabled());
         return "switch the loop";
     case 9:
-        project.addBus("Bus " + juce::String(random.nextInt(100)), undoManager);
+    {
+        const auto name = "Bus " + juce::String(random.nextInt(100));
+        if (random.nextBool())
+            project.addGroup(name, undoManager);
+        else
+            project.addBus(name, undoManager);
+    }
         return "add a bus";
     case 10:
     {
@@ -289,7 +305,8 @@ juce::String RandomProjectEditor::editProject(model::Project& project,
         if (!allowed(model::EditScope::bus(busId)))
             return "nothing";
         for (int track = 0; track < project.getNumTracks(); ++track)
-            if (project.getTrack(track).indexOfSendTo(busId) >= 0
+            if ((project.getTrack(track).indexOfSendTo(busId) >= 0
+                 || project.getTrack(track).getOutput() == busId)
                 && !allowed(model::EditScope::track(project.getTrack(track).getId())))
                 return "nothing";
         project.removeBus(index, undoManager);
@@ -326,6 +343,20 @@ juce::String RandomProjectEditor::editTrack(model::Project& project, int trackIn
 
     if (!allowed(model::EditScope::track(track.getId())))
         return "nothing";
+
+    if (random.nextInt(12) == 0 && project.getNumBuses() > 0)
+    {
+        const auto bus = project.getBus(random.nextInt(project.getNumBuses()));
+        track.setOutput(bus.isGroup() ? bus.getId() : 0, undoManager);
+        return "change the output";
+    }
+    if (random.nextInt(12) == 0 && track.getEffects().getNumEffects() > 0)
+    {
+        auto effect = track.getEffects().getEffect(random.nextInt(track.getEffects().getNumEffects()));
+        const auto key = project.getTrack(random.nextInt(project.getNumTracks())).getId();
+        effect.setSidechain(random.nextBool() ? key : 0, undoManager);
+        return "change a sidechain";
+    }
 
     const int clips = track.getNumClips();
     switch (choice)
