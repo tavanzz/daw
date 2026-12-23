@@ -799,8 +799,12 @@ private:
     AutomationWrite automationWrite = AutomationWrite::off;
 
     [[nodiscard]] bool isWritingPossible() const;
-    /** Takes a control's move into a pass; false: it is an ordinary edit. */
-    bool writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value);
+    /** Takes a control's move into a pass; false: it is an ordinary edit. held: the hand
+        is still on it. */
+    bool writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value,
+                      bool held);
+    /** Touch: the hand has left the target, so its pass ends. */
+    void releaseControl(const ChainOwner& owner, const model::AutomationTarget& target);
     /** Follows the playhead: passes end, or start again after a wrap or a seek. */
     void updateWriting();
     /** Ends the pass at its last position and writes it into its lane. */

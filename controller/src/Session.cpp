@@ -874,7 +874,7 @@ void Session::setTrackVolume(model::ObjectId trackId, double gain)
     if (auto track = findTrack(trackId))
     {
         if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::volume(),
-                         engine::dsp::faderPosition(gain)))
+                         engine::dsp::faderPosition(gain), inGesture))
             return;
         if (!startEdit("Volume", {model::EditScope::track(trackId)}))
             return;
@@ -886,7 +886,7 @@ void Session::setTrackPan(model::ObjectId trackId, double pan)
 {
     if (auto track = findTrack(trackId))
     {
-        if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::pan(), (pan + 1.0) / 2.0))
+        if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::pan(), (pan + 1.0) / 2.0, inGesture))
             return;
         if (!startEdit("Pan", {model::EditScope::track(trackId)}))
             return;
@@ -937,7 +937,7 @@ void Session::setTrackMonitoring(model::ObjectId trackId, model::MonitoringMode 
 void Session::setMasterVolume(double gain)
 {
     if (writeControl(ChainOwner::master(), model::AutomationTarget::volume(),
-                     engine::dsp::faderPosition(gain)))
+                     engine::dsp::faderPosition(gain), inGesture))
         return;
     if (!startEdit("Master Volume", {model::EditScope::master()}))
         return;
@@ -2251,7 +2251,8 @@ void Session::setEffectParameter(model::ObjectId effectId, const juce::String& p
                 const float normalised = description.parameters[static_cast<std::size_t>(index)]
                                              .toNormalised(static_cast<float>(value));
                 if (writeControl(location->owner,
-                                 model::AutomationTarget::effectParameter(effectId, parameterId), normalised))
+                                 model::AutomationTarget::effectParameter(effectId, parameterId), normalised,
+                                 inGesture))
                 {
                     // A plugin takes its values from here; built-in effects from the arrangement.
                     if (auto* plugin = findPlugin(effectId))
@@ -2570,7 +2571,7 @@ void Session::setBusVolume(model::ObjectId busId, double gain)
     if (auto bus = findBus(busId))
     {
         if (writeControl(ChainOwner::bus(busId), model::AutomationTarget::volume(),
-                         engine::dsp::faderPosition(gain)))
+                         engine::dsp::faderPosition(gain), inGesture))
             return;
         if (!startEdit("Bus Volume", {model::EditScope::bus(busId)}))
             return;
@@ -2582,7 +2583,7 @@ void Session::setBusPan(model::ObjectId busId, double pan)
 {
     if (auto bus = findBus(busId))
     {
-        if (writeControl(ChainOwner::bus(busId), model::AutomationTarget::pan(), (pan + 1.0) / 2.0))
+        if (writeControl(ChainOwner::bus(busId), model::AutomationTarget::pan(), (pan + 1.0) / 2.0, inGesture))
             return;
         if (!startEdit("Bus Pan", {model::EditScope::bus(busId)}))
             return;
@@ -2637,7 +2638,7 @@ void Session::setSendLevel(model::ObjectId trackId, model::ObjectId sendId, doub
         if (const int index = track->indexOfSend(sendId); index >= 0)
         {
             if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::sendLevel(sendId),
-                             engine::dsp::faderPosition(gain)))
+                             engine::dsp::faderPosition(gain), inGesture))
                 return;
             if (!startEdit("Send Level", {model::EditScope::track(trackId)}))
                 return;
@@ -2762,7 +2763,8 @@ bool Session::canMoveControl(const ChainOwner& owner, const model::AutomationTar
     return isWritingPossible() || !getAutomatedValue(owner, target).has_value();
 }
 
-bool Session::writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value)
+bool Session::writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value,
+                           bool held)
 {
     if (!isWritingPossible())
         return false;
@@ -2791,11 +2793,26 @@ bool Session::writeControl(const ChainOwner& owner, const model::AutomationTarge
         found->samples.push_back({position, value});
     found->lastChange = position;
     found->lastSeen = position;
-    found->dragged = found->dragged || inGesture;
+    found->dragged = found->dragged || held;
 
     arrangementOutOfDate = true;
     ++revision;
     return true;
+}
+
+void Session::releaseControl(const ChainOwner& owner, const model::AutomationTarget& target)
+{
+    const auto found = std::find_if(passes.begin(), passes.end(), [&](const Pass& pass) {
+        return pass.owner == owner && pass.target == target;
+    });
+    if (found == passes.end())
+        return;
+    found->dragged = false;
+    if (automationWrite != AutomationWrite::touch)
+        return;
+    const auto pass = std::move(*found);
+    passes.erase(found);
+    writePass(pass);
 }
 
 void Session::updateWriting()
@@ -3128,6 +3145,19 @@ void Session::takePluginChanges()
             const auto& info = parameters[static_cast<std::size_t>(report.index)];
             if (!info.automatable)
                 continue; // a meter, or something read-only: not an edit
+
+            // While the song plays with writing on, the hand writes automation instead.
+            if (const auto location = findEffect(effectId))
+            {
+                const auto target = model::AutomationTarget::effectParameter(effectId, info.id);
+                const bool ended = report.gestureEnded && !report.inGesture;
+                if (writeControl(location->owner, target, report.value, report.inGesture))
+                {
+                    if (ended)
+                        releaseControl(location->owner, target);
+                    continue;
+                }
+            }
 
             // One undo step per gesture in the plugin's editor; changes without a
             // gesture are one step while they keep coming (half a second apart at

@@ -2745,7 +2745,7 @@ a mode per track, trimming curves, control surfaces (MCU), feedback to the contr
 - [x] 1. Controller: what a written pass makes of a lane (pure functions, thinning)
 - [x] 2. Session: write mode, passes for mixer controls and effect parameters, their curves
       held back while written
-- [ ] 3. Plugin editor gestures write too
+- [x] 3. Plugin editor gestures write too
 - [ ] 4. Desktop UI: the write switch, controls enabled while writing
 - [ ] 5. Engine: controller messages to the message thread, assigned ones kept from tracks
 - [ ] 6. Controller: assignments, learning, pickup
