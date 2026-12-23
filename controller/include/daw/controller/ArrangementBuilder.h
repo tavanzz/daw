@@ -15,6 +15,10 @@ namespace daw::controller
 using SourceLookup =
     std::function<std::shared_ptr<const engine::AudioSource>(const juce::File& file)>;
 
+/** The file an audio clip plays (a stretched clip's stretched copy); empty while there is
+    none. Without it, the clip's own file. */
+using ClipFileLookup = std::function<juce::File(const model::Clip& clip)>;
+
 /** The meter the UI reads for a track or a bus; null for none (e.g. exports). */
 using MeterLookup =
     std::function<std::shared_ptr<engine::dsp::PeakLevelMeter>(model::ObjectId trackId)>;
@@ -72,7 +76,7 @@ using ValueOverride =
 buildArrangement(const model::Project& project, double sampleRate, const SourceLookup& sources,
                  const MeterLookup& meters = {}, const EffectLookup& effects = {},
                  const MidiDeviceLookup& midiDevices = {}, const SampleLookup& samples = {},
-                 const ValueOverride& overrides = {});
+                 const ValueOverride& overrides = {}, const ClipFileLookup& clipFiles = {});
 
 /** The identity a note has in every arrangement built from its clip. */
 [[nodiscard]] std::uint64_t noteIdentity(model::ObjectId clipId, std::int32_t noteId) noexcept;

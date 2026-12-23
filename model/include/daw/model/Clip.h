@@ -52,6 +52,9 @@ public:
     static constexpr Ticks minimumLength = 1;
     /** The most a clip's gain can be: +24 dB, linear. */
     static constexpr double maximumGain = 15.848931924611133;
+    /** How much faster (below 1) or slower (above 1) an audio clip can play its file. */
+    static constexpr double minimumStretch = 0.5;
+    static constexpr double maximumStretch = 2.0;
 
     explicit Clip(juce::ValueTree clipState);
 
@@ -91,6 +94,13 @@ public:
     [[nodiscard]] Ticks getFadeOut() const;
     void setFadeIn(Ticks length, juce::UndoManager* undoManager = nullptr);
     void setFadeOut(Ticks length, juce::UndoManager* undoManager = nullptr);
+
+    /** An audio clip's timeline time over its file's: 1 is as recorded, 2 half as fast,
+        at the same pitch. Offset, length, fades and takes are timeline time, in the
+        stretched sound. */
+    [[nodiscard]] double getStretch() const;
+    /** Sets the number only (clamped to the limits): the caller scales the rest. */
+    void setStretch(double stretch, juce::UndoManager* undoManager = nullptr);
 
     /** A clip's takes; empty unless it has two or more. */
     [[nodiscard]] std::optional<ClipTakes> getTakes() const;

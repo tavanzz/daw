@@ -374,7 +374,7 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
                                                       const EffectLookup& effects,
                                                       const MidiDeviceLookup& midiDevices,
                                                       const SampleLookup& samples,
-                                                      const ValueOverride& overrides)
+                                                      const ValueOverride& overrides, const ClipFileLookup& clipFiles)
 {
     jassert(sampleRate > 0.0);
 
@@ -564,7 +564,8 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
             const auto clip = track.getClip(clipIndex);
             if (clip.isMidi())
                 continue;
-            auto source = sources ? sources(clip.getAudioFile()) : nullptr;
+            const auto file = clipFiles ? clipFiles(clip) : clip.getAudioFile();
+            auto source = sources && file != juce::File() ? sources(file) : nullptr;
 
             const juce::int64 start = toSamples(clip.getPosition());
             juce::int64 sourceStart = toSamples(clip.getOffset());

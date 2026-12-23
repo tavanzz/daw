@@ -73,7 +73,8 @@ private:
         fadeIn,
         fadeOut,
         gain,
-        take
+        take,
+        stretch ///< the end edge with Alt: the sound stretches to where it is dragged
     };
 
     struct Hit
@@ -92,6 +93,8 @@ private:
         model::Ticks fadeIn = 0;
         model::Ticks fadeOut = 0;
         double gain = 1.0;
+        double stretch = 1.0;
+        double newStretch = 1.0; ///< applied on release: making the copy takes a while
     };
 
     [[nodiscard]] std::optional<Hit> clipAt(juce::Point<float> point) const;
@@ -110,6 +113,7 @@ private:
     void drawTakeTag(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
                      const ThemedLookAndFeel::ClipStyle& style) const;
     void showTakeMenu(model::ObjectId clipId);
+    void showClipMenu(model::ObjectId clipId);
     void drawFades(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
                    const ThemedLookAndFeel::ClipStyle& style, bool selected) const;
 

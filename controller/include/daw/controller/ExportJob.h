@@ -85,6 +85,7 @@ private:
 
     juce::ValueTree projectState; // a copy: only run()'s thread touches it
     ExportSettings settings;
+    juce::File stretchFolder;
     // Plugins of their own, loaded and given their state by the constructor.
     std::map<model::ObjectId, std::shared_ptr<engine::fx::EffectInstance>> plugins;
     juce::StringArray missingPlugins;

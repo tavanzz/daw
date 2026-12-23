@@ -1489,6 +1489,20 @@ Modules with one-way dependencies:
   step (`Session::setControl()`). `MidiAssignmentsPanel` (Transport > MIDI Assignments)
   edits them; they are JSON in the user settings ("midiAssignments").
 
+- Time stretching (Phase 15, format version 10, network protocol 5): an audio clip has a
+  stretch (timeline time over file time, 0.5 to 2, written only when not 1); its offset,
+  length, fades and takes are timeline time in the stretched audio. `engine::io::
+  stretchFile()` (Signalsmith Stretch, offline, seeded, exact length) makes a 32-bit float
+  copy of the whole file, which `controller::StretchCache` renders on a worker thread into
+  `<settings>/Stretched` (named by path, size, date and stretch; unused 30 days: deleted).
+  The clip then plays that file like any other (`Session::getPlayedFile()`, a
+  `ClipFileLookup` in `buildArrangement()`), so nothing in the audio callback stretches;
+  until it is there the clip is silent. Exports render what is missing first. The cache is
+  never part of a project nor sent in co-op. `Session::setClipStretch()` scales offset,
+  length, fades and takes in one undo step; `fitToTempo()` (`ClipEditing`) takes the file
+  as 1 to 64 bars. In the timeline, Alt+drag on the end stretches (applied on release) and
+  the clip's menu has Fit to Tempo and Original Speed.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2795,3 +2809,39 @@ Phase 14 decisions:
   first in the project).
 - Learning: switch it on, move the control on screen, then the knob. A knob takes over a
   control once it passes its value (pickup); a button acts when it goes past the middle.
+
+Phase 15 (in review): time stretching. An audio clip can play slower or faster without
+changing its pitch: by dragging its edge, or fitted to the project tempo. Signalsmith
+Stretch (MIT, with its Signalsmith Linear, MIT). Out of scope: tempo or beat detection,
+clips following later tempo changes on their own, warp markers, pitch shifting, stretching
+MIDI (its notes already follow the grid when edited), stretching in the samplers.
+
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. The library in the build, licences; an offline stretch of a file (exact length,
+      deterministic, first sample in place)
+- [x] 2. Model: a clip's stretch, project format 10, network protocol 5
+- [x] 3. Controller: the cache of stretched files, rendered on a worker thread; the
+      arrangement, waveforms and export use them
+- [x] 4. Session: stretching (offset, length, fades and takes scaled), fit to tempo
+- [x] 5. Desktop UI: drag to stretch, the clip menu, clips being rendered
+- [x] 6. UI tests, documents, listening tests, version 0.15.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 187 to 193), waiting for the user
+
+Phase 15 decisions:
+
+- Stretching is rendered offline into a file of its own, which the clip then plays like
+  any other: the audio thread, splits, fades, takes, loops and exports are unchanged, and
+  output stays independent of the block size. No stretcher runs in the audio callback.
+- A clip's stretch is timeline time over file time, 0.5 to 2 (beyond that the library
+  randomises phases), 1 = as recorded, written only when not 1. The clip's offset, length,
+  fades and takes are timeline time, in the stretched audio: changing the stretch scales
+  them, so the clip keeps playing the same part of the sound.
+- The whole file is rendered, at its own rate, with a fixed seed, as 32-bit float WAV, in
+  a cache in the settings folder keyed by the file's path, size, date and the stretch. The
+  cache is never part of a project nor sent in co-op: each copy renders its own.
+- Until a render is ready the clip is silent and says so; an export renders what it needs
+  first.
+- Fit to tempo takes the file as a whole number of bars (1, 2, 4, ... 64: of those giving a
+  tempo from 70 to 180, the nearest to the project's) and stretches it to the project's tempo. A later tempo change
+  leaves the clip as it is, as every clip.
+

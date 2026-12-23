@@ -70,6 +70,7 @@ AppController::AppController(const juce::String& name, Options options)
     // A plugin that crashed the app last time stays off until the user loads it.
     const auto crashed = crashMarker.takeCrashedPlugins();
     session.holdBackPlugins(crashed);
+    session.setStretchFolder(settings.getFolder().getChildFile("Stretched"));
     logStart(crashed);
     startCrashReports(crashed);
 

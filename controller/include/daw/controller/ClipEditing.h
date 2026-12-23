@@ -55,4 +55,23 @@ private:
                                            std::optional<model::Ticks> fileLength,
                                            const Snapper& snap) noexcept;
 
+/** The end edge dragged to newEnd with the sound stretched to fit between the start and
+    there: the stretch (within its limits) that gives it. */
+[[nodiscard]] double stretchedEnd(const model::ClipBounds& original, double originalStretch,
+                                  model::Ticks newEnd, const Snapper& snap) noexcept;
+
+/** A stretch that makes a file a whole number of bars at the project's tempo. */
+struct TempoFit
+{
+    int bars = 1;            ///< what the file is taken to be
+    double fileTempo = 0.0;  ///< the tempo that makes it that many bars
+    double stretch = 1.0;    ///< what brings it to the project's tempo
+};
+
+/** Takes a file lasting fileSeconds as 1, 2, 4, ... 64 bars, the choice with a tempo from
+    70 to 180 that is nearest to the project's (quarter notes per minute throughout).
+    Nothing if none can be stretched that far. */
+[[nodiscard]] std::optional<TempoFit> fitToTempo(double fileSeconds, double projectTempo,
+                                                 double quartersPerBar) noexcept;
+
 } // namespace daw::controller

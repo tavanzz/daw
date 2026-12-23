@@ -358,10 +358,11 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
         return;
     }
 
-    const auto* source = state.session.findSource(clip.getAudioFile());
+    const auto* source = state.session.findSource(state.session.getPlayedFile(clip));
     using Status = engine::io::PooledSource::Status;
     const bool ready = source != nullptr && source->status == Status::ready;
-    const bool failed = source != nullptr && source->status == Status::failed;
+    const bool unstretchable = state.session.hasStretchFailed(clip);
+    const bool failed = unstretchable || (source != nullptr && source->status == Status::failed);
     const bool selected = state.selection.contains(clip.getId());
 
     const auto& look = ThemedLookAndFeel::get(*this);
@@ -389,9 +390,14 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
             !ready && coming.isNotEmpty())
             name = coming + ": " + name;
         else if (failed)
-            name = "Missing: " + name;
+            name = (unstretchable ? "Cannot stretch: " : "Missing: ") + name;
+        else if (!ready && clip.getStretch() != 1.0 && state.session.getPlayedFile(clip) == juce::File())
+            name = "Stretching " + name + "...";
         else if (!ready)
             name = "Loading " + name + "...";
+
+        if (clip.getStretch() != 1.0) // how long it lasts against as recorded
+            name += " [" + juce::String(juce::roundToInt(100.0 * clip.getStretch())) + "%]";
 
         const auto textArea = bounds.withHeight(nameHeight).reduced(4.0f, 0.0f);
         look.drawClipName(g, textArea.withX(std::max(textArea.getX(), 2.0f)), name, style);
@@ -447,6 +453,32 @@ void TrackLanes::showTakeMenu(model::ObjectId clipId)
             if (self != nullptr && self->state.session.setClipTake(clipId, take))
                 self->contentChanged();
         });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+}
+
+void TrackLanes::showClipMenu(model::ObjectId clipId)
+{
+    const juce::Component::SafePointer<TrackLanes> self(this);
+    const auto change = [self](const std::function<void(controller::Session&)>& edit) {
+        if (self != nullptr)
+        {
+            edit(self->state.session);
+            self->contentChanged();
+        }
+    };
+
+    juce::PopupMenu menu;
+    const auto fit = state.session.findTempoFit(clipId);
+    menu.addItem(fit ? "Fit to Tempo (" + juce::String(fit->bars) + (fit->bars == 1 ? " bar" : " bars")
+                           + " at " + juce::String(fit->fileTempo, 1) + " BPM)"
+                     : juce::String("Fit to Tempo"),
+                 fit.has_value(), false,
+                 [change, clipId] { change([clipId](auto& session) { session.fitClipToTempo(clipId); }); });
+    const auto location = state.session.getProject().findClip(clipId);
+    const bool stretched =
+        location && state.session.getProject().getTrack(location->trackIndex).getClip(location->clipIndex).getStretch() != 1.0;
+    menu.addItem("Original Speed", stretched, false,
+                 [change, clipId] { change([clipId](auto& session) { session.setClipStretch(clipId, 1.0); }); });
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
 }
 
@@ -843,8 +875,19 @@ void TrackLanes::mouseDown(const juce::MouseEvent& event)
     const auto clip = state.session.getProject()
                           .getTrack(location->trackIndex)
                           .getClip(location->clipIndex);
-    drag = Drag{*hit,  clip.getBounds(), state.viewport.xToTicks(event.position.x),
-                false, clip.getFadeIn(), clip.getFadeOut(), clip.getGain()};
+    if (event.mods.isPopupMenu())
+    {
+        contentChanged();
+        if (!clip.isMidi())
+            showClipMenu(hit->clipId);
+        return;
+    }
+    auto zone = *hit;
+    if (zone.zone == Zone::endEdge && event.mods.isAltDown() && !clip.isMidi() && clip.getLength())
+        zone.zone = Zone::stretch;
+    drag = Drag{zone,  clip.getBounds(), state.viewport.xToTicks(event.position.x),
+                false, clip.getFadeIn(), clip.getFadeOut(), clip.getGain(),
+                clip.getStretch(), clip.getStretch()};
     contentChanged();
 }
 
@@ -869,7 +912,8 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
         drag->started = true;
         const bool copying = drag->hit.zone == Zone::body && event.mods.isAltDown();
         const auto zone = drag->hit.zone;
-        session.beginGesture(copying              ? "Copy Clip"
+        if (zone != Zone::stretch) // one edit, on release
+            session.beginGesture(copying              ? "Copy Clip"
                              : zone == Zone::body ? "Move Clip"
                              : zone == Zone::gain ? "Clip Gain"
                              : zone == Zone::fadeIn || zone == Zone::fadeOut ? "Clip Fades"
@@ -908,6 +952,17 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
     {
     case Zone::take:
         break; // a click, not a drag
+    case Zone::stretch:
+    {
+        const auto end = original.position + original.length.value_or(0);
+        drag->newStretch = controller::stretchedEnd(original, drag->stretch, end + delta, snap);
+        const auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
+        auto area = clipBounds(location->trackIndex, clip);
+        area.setWidth(area.getWidth() * static_cast<float>(drag->newStretch / drag->stretch));
+        dropIndicator = area;
+        repaint();
+        return;
+    }
     case Zone::body:
     {
         const int lastTrack = project.getNumTracks() - 1;
@@ -945,12 +1000,11 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
     }
     case Zone::endEdge:
     {
-        const auto file =
-            project.getTrack(location->trackIndex).getClip(location->clipIndex).getAudioFile();
+        const auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
         const auto end = original.position + original.length.value_or(0);
         session.setClipBounds(drag->hit.clipId,
                               controller::trimmedEnd(original, end + delta,
-                                                     session.getFileLength(file), snap));
+                                                     session.getClipFileLength(clip), snap));
         break;
     }
     }
@@ -961,10 +1015,20 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
 void TrackLanes::mouseUp(const juce::MouseEvent&)
 {
     automation.mouseUp();
-    contentChanged();
     if (drag && drag->started)
-        state.session.endGesture();
+    {
+        if (drag->hit.zone == Zone::stretch)
+        {
+            dropIndicator.reset();
+            state.session.setClipStretch(drag->hit.clipId, drag->newStretch);
+        }
+        else
+        {
+            state.session.endGesture();
+        }
+    }
     drag.reset();
+    contentChanged();
 }
 
 void TrackLanes::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)

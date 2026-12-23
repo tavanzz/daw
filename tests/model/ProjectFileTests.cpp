@@ -123,7 +123,7 @@ TEST_CASE("The file format is exactly the documented JSON", "[model][file]")
     // and add a migration, then update this text.
     const auto expected = R"({
   "format": "daw-project",
-  "formatVersion": 9,
+  "formatVersion": 10,
   "project": {
     "tempo": 128.0,
     "timeSignature": {
@@ -1801,4 +1801,28 @@ TEST_CASE("Groups, outputs and sidechains are saved, checked on load and cleared
     REQUIRE(odd.project.has_value());
     CHECK(odd.project->getTrack(0).getOutput() == 0);
     CHECK(odd.project->getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
+}
+
+TEST_CASE("A clip's stretch is saved when it is not 1; version 9 projects have none",
+          "[model][file]")
+{
+    const auto old = daw::model::fromJson(
+        R"({"format": "daw-project", "formatVersion": 9, "project": {"tracks": [{"clips": [{"audioFile": "a.wav"}]}]}})",
+        juce::File("/tmp"));
+    REQUIRE(old.project.has_value());
+    auto clip = old.project->getTrack(0).getClip(0);
+    CHECK(clip.getStretch() == 1.0);
+    CHECK_FALSE(daw::model::toJson(*old.project, juce::File("/tmp")).contains("stretch"));
+
+    clip.setStretch(1.25);
+    const auto json = daw::model::toJson(*old.project, juce::File("/tmp"));
+    const auto loaded = daw::model::fromJson(json, juce::File("/tmp"));
+    REQUIRE(loaded.project.has_value());
+    CHECK(loaded.project->getTrack(0).getClip(0).getStretch() == 1.25);
+    CHECK(daw::model::toJson(*loaded.project, juce::File("/tmp")) == json);
+
+    // Out of range is brought within it.
+    const auto far = daw::model::fromJson(json.replace("1.25", "9"), juce::File("/tmp"));
+    REQUIRE(far.project.has_value());
+    CHECK(far.project->getTrack(0).getClip(0).getStretch() == daw::model::Clip::maximumStretch);
 }

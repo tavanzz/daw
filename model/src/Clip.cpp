@@ -106,6 +106,22 @@ Ticks Clip::getFadeIn() const
     return static_cast<Ticks>(state.getProperty(ids::fadeIn, juce::int64{0}));
 }
 
+double Clip::getStretch() const
+{
+    return static_cast<double>(state.getProperty(ids::stretch, 1.0));
+}
+
+void Clip::setStretch(double stretch, juce::UndoManager* undoManager)
+{
+    if (!std::isfinite(stretch))
+        return;
+    stretch = std::clamp(stretch, minimumStretch, maximumStretch);
+    if (juce::exactlyEqual(stretch, 1.0))
+        state.removeProperty(ids::stretch, undoManager);
+    else
+        state.setProperty(ids::stretch, stretch, undoManager);
+}
+
 Ticks Clip::getFadeOut() const
 {
     return static_cast<Ticks>(state.getProperty(ids::fadeOut, juce::int64{0}));

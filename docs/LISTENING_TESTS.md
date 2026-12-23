@@ -484,3 +484,20 @@ Use a track with a long sustained sound and a compressor or equaliser on it. Che
 | 184 | With a MIDI track armed, turn the assigned knob while playing notes. | The notes are heard, and the knob does not reach the instrument. |
 | 185 | Set Touch, play, turn the assigned knob. | The move is written like a fader drag. |
 | 186 | Quit, reopen. | The assignments are still there and work. |
+
+## Phase 15 checks (time stretching)
+
+Use a drum loop of one, two or four bars whose tempo differs from the project's, and a
+sustained recording (a voice or an instrument). With Loop on, set the region on whole bars.
+
+| # | Do | You should hear / see |
+|---|----|------------------------|
+| 187 | Put the sustained recording on a track, hold Alt and drag its right end to about 130 %, release, play. | After a moment the waveform comes back, longer; it sounds slower at the same pitch. The name shows "[130%]". |
+| 188 | Drag it to about 75 %. | Faster, same pitch, no clicks at the ends. |
+| 189 | Cmd+Z, then Cmd+Shift+Z; then right-click > Original Speed. | Each is one step; at original speed it sounds exactly as imported. |
+| 190 | Import the drum loop, right-click it. | "Fit to Tempo" names the number of bars and the loop's tempo; check they are right. |
+| 191 | Choose it, loop the bars it covers and switch the metronome on. | The loop stays in time with the clicks lap after lap. |
+| 192 | On a stretched clip: trim its start, split it, add fades. | Each piece plays the same part of the sound it showed; fades where drawn. |
+| 193 | Export, then save, quit and reopen. | The export sounds like playback; the clips come back stretched (silent for a moment at most). |
+
+Judge the sound too: note where stretching spoils it too much (which material, how far).

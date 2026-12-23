@@ -76,6 +76,8 @@ list(APPEND licences "FLAC|${juce_SOURCE_DIR}/modules/juce_audio_formats/codecs/
 list(APPEND licences "LAME|${lame_SOURCE_DIR}/COPYING")
 list(APPEND licences "LAME|${lame_SOURCE_DIR}/LICENSE")
 list(APPEND licences "VST3_SDK|${format_types}/VST3_SDK/LICENSE.txt")
+list(APPEND licences "Signalsmith-Stretch|${signalsmith_stretch_SOURCE_DIR}/LICENSE.txt")
+list(APPEND licences "Signalsmith-Linear|${signalsmith_linear_SOURCE_DIR}/LICENSE.txt")
 list(APPEND licences "Monocypher|${monocypher_SOURCE_DIR}/LICENCE.md")
 list(APPEND licences "sentry-native|${sentry_SOURCE_DIR}/LICENSE")
 list(APPEND licences "Mbed-TLS|${mbedtls_SOURCE_DIR}/LICENSE")

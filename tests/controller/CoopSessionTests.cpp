@@ -507,6 +507,45 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     CHECK(host.heapOperations == 0);
 }
 
+TEST_CASE("A clip stretched before its file has arrived plays a copy made here",
+          "[controller][coop][stretch]")
+{
+    Shared shared;
+    auto& host = shared.host;
+    auto& guest = shared.guest;
+    host.session.setStretchFolder(shared.hostFolder.file("Stretched"));
+    guest.session.setStretchFolder(shared.guestFolder.file("Stretched"));
+
+    const auto file = writeTone(shared.elsewhere.file("Samples/other.wav"), 4 * 48000, 0.25f);
+    static_cast<void>(host.session.importAudio({file}, 0));
+    const auto hostTrack = [&host] { return host.session.getProject().getTrack(1); };
+    for (int i = 0; i < 2000 && (host.session.getProject().getNumTracks() < 2 || hostTrack().getNumClips() == 0); ++i)
+    {
+        shared.world.run(0.01);
+        juce::Thread::sleep(1);
+    }
+    REQUIRE(host.session.getProject().getNumTracks() == 2);
+    REQUIRE(host.session.waitForLoads(10000));
+    host.tick();
+    REQUIRE(host.session.setClipStretch(hostTrack().getClip(0).getId(), 1.5));
+
+    shared.world.settle();
+    REQUIRE(guest.session.getProject().getNumTracks() == 2);
+    const auto guestClip = [&guest] { return guest.session.getProject().getTrack(1).getClip(0); };
+    CHECK(guestClip().getStretch() == 1.5);
+    juce::File played;
+    for (int i = 0; i < 2000; ++i)
+    {
+        shared.world.run(0.01);
+        played = guest.session.getPlayedFile(guestClip());
+        if (played != juce::File() && played != guestClip().getAudioFile())
+            break;
+        juce::Thread::sleep(5);
+    }
+    CHECK(played.isAChildOf(shared.guestFolder.file("Stretched")));
+    CHECK(played.existsAsFile());
+}
+
 TEST_CASE("A co-op recording stopped during the count-in leaves no file and no warning", "[controller][coop]")
 {
     Shared shared({true, false});

@@ -126,6 +126,11 @@ moving a control while the song plays records it as automation. The knobs and bu
 MIDI controller can be assigned to the mixer, to effect parameters and to the transport.
 Projects and co-op are unchanged from 0.13.
 
+Phase 15 (v0.15.0): time stretching. An audio clip can play slower or faster at the same
+pitch, by dragging its end or fitted to the project's tempo. Projects are format 10 and
+co-op speaks protocol 5: everyone in a session needs the same version and the server must
+be updated too.
+
 ## Building
 
 ### Requirements
@@ -269,7 +274,8 @@ Samples and presets (B opens the browser):
 - Samples: "Add Folder..." lists a folder's WAV, AIFF, FLAC and MP3 files. A click
   previews one (the switch and volume above the list), a double-click imports it at the
   playhead, or drag it onto a track, the sampler or a drum pad. The star keeps favourites.
-  Loops play at their own speed, not the project's.
+  Loops play at their own speed; "Fit to Tempo" (right-click the clip) brings one to the
+  project's.
 - Presets: the "Presets" button of an instrument, effect or plugin window saves what it
   holds under a name and loads it again (undoable). The browser's Presets page lists them
   all, with a factory drum kit and synth sounds: drag one onto a track or mixer slot.
@@ -283,6 +289,11 @@ Groups and sidechain: Track > New Group, or the output button at the top of a tr
 strip, sends tracks into a group; the group strip has its own effects, fader, mute and solo
 (S). In a compressor's window, or a plugin's that has a sidechain input, "Sidechain:"
 chooses the track it listens to (the track is tapped after its effects, before its fader).
+
+Stretching: Alt+drag the end of an audio clip to make it play slower or faster (50 % to
+200 %) without changing its pitch; its name shows the percentage. Right-click the clip for
+"Fit to Tempo", which takes the file as a whole number of bars, and "Original Speed". The
+stretched copy takes a moment to make; the clip is silent meanwhile.
 
 Effects, buses and automation:
 

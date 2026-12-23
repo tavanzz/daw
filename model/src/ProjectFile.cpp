@@ -49,6 +49,7 @@ constexpr const char* position = "position";
 constexpr const char* offset = "offset";
 constexpr const char* gain = "gain";
 constexpr const char* fadeIn = "fadeIn";
+constexpr const char* stretch = "stretch";
 constexpr const char* fadeOut = "fadeOut";
 constexpr const char* takes = "takes";
 constexpr const char* take = "take";
@@ -309,11 +310,18 @@ juce::var migrateVersion8To9(juce::var root)
     return root;
 }
 
+// Version 10 (Phase 15) adds "stretch" to audio clips, left out at 1: nothing to change.
+juce::var migrateVersion9To10(juce::var root)
+{
+    return root;
+}
+
 // The migration chain of this build: entry i upgrades format version i + 1 to i + 2.
 // When the format changes, bump currentFormatVersion and append a migration.
 constexpr std::array<FormatMigration, currentFormatVersion - 1> migrations{
     migrateVersion1To2, migrateVersion2To3, migrateVersion3To4, migrateVersion4To5,
-    migrateVersion5To6, migrateVersion6To7, migrateVersion7To8, migrateVersion8To9};
+    migrateVersion5To6, migrateVersion6To7, migrateVersion7To8, migrateVersion8To9,
+    migrateVersion9To10};
 static_assert(migrations.size() + 1 == static_cast<std::size_t>(currentFormatVersion));
 
 LoadedProject failure(int fileFormatVersion, const juce::String& message)
@@ -421,6 +429,8 @@ juce::var clipToJson(const Clip& clip, const juce::File& projectDirectory)
             object.getDynamicObject()->setProperty(json::fadeIn, clip.getFadeIn());
         if (clip.getFadeOut() > 0)
             object.getDynamicObject()->setProperty(json::fadeOut, clip.getFadeOut());
+        if (!juce::exactlyEqual(clip.getStretch(), 1.0))
+            object.getDynamicObject()->setProperty(json::stretch, clip.getStretch());
         addTakesToJson(clip, object);
         return object;
     }
@@ -1370,6 +1380,11 @@ LoadedProject detail::fromJson(const juce::String& text, const juce::File& proje
                 clip.setFadeIn(*fadeIn);
             if (*fadeOut > 0)
                 clip.setFadeOut(*fadeOut);
+            const auto& stretch = clipJson[json::stretch];
+            if (!(stretch.isVoid() || stretch.isDouble() || stretch.isInt() || stretch.isInt64()))
+                return damaged(*version, "a clip's stretch is not a number");
+            if (!stretch.isVoid())
+                clip.setStretch(static_cast<double>(stretch));
             if (!readTakes(clipJson, clip))
                 return damaged(*version, "a clip's takes are not valid");
 
