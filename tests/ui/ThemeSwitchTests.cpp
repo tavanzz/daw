@@ -367,3 +367,39 @@ TEST_CASE("MIDI assignments are learnt in the panel and move the controls", "[ui
         writeSnapshot(panel, "midi-assignments-" + juce::String(desktop.themes.getTheme().id));
     }
 }
+
+TEST_CASE("The write button goes through its modes and the assignments window closes with the view",
+          "[ui][midi][learn]")
+{
+    test::TemporaryDirectory directory;
+    Studio studio(directory);
+    auto desktop = std::make_unique<Desktop>(studio.session);
+    desktop->view.setSize(daw::ui::desktop::MainWindow::minimumWidth, 700);
+
+    daw::ui::desktop::TransportBar* bar = nullptr;
+    for (auto* child : desktop->view.getChildren())
+        if (auto* found = dynamic_cast<daw::ui::desktop::TransportBar*>(child))
+            bar = found;
+    REQUIRE(bar != nullptr);
+    juce::TextButton* write = nullptr;
+    for (auto* child : bar->getChildren())
+        if (auto* button = dynamic_cast<juce::TextButton*>(child))
+            if (button->getButtonText() == "Write")
+                write = button;
+    REQUIRE(write != nullptr);
+
+    for (const auto* text : {"Touch", "Latch", "Write"})
+    {
+        write->onClick();
+        bar->refresh();
+        CHECK(write->getButtonText() == text);
+        CHECK(write->getToggleState() == (juce::String(text) != "Write"));
+    }
+
+    // Quitting with the panel open and something chosen.
+    REQUIRE(desktop->invoke(MainComponent::midiAssignments));
+    auto& control = desktop->view.getMidiControl();
+    control.setLearning(true);
+    control.chooseTransport(daw::controller::TransportAction::play);
+    desktop.reset();
+}

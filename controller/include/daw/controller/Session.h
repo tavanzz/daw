@@ -382,8 +382,8 @@ public:
     [[nodiscard]] std::optional<double> getControlValue(const ChainOwner& owner,
                                                         const model::AutomationTarget& target) const;
     /** Moves a control from a knob: an edit, or written, as a move on screen; moves less
-        than half a second apart are one undo step. Nothing if the control is held. */
-    void setControl(const ChainOwner& owner, const model::AutomationTarget& target, double normalised);
+        than half a second apart are one undo step. False if the control could not move. */
+    bool setControl(const ChainOwner& owner, const model::AutomationTarget& target, double normalised);
     /** The control last moved on screen since the last call, for learning. */
     [[nodiscard]] std::optional<MovedControl> takeMovedControl();
     /** The effect whose editor was used last (0: none). */

@@ -38,8 +38,14 @@ struct MidiTarget
     int track = 0;          ///< from 0, the first
     juce::String effect;    ///< a built-in effect's type, or "plugin:<format>:<id>"
     juce::String parameter; ///< the parameter's id
+    juce::String effectName{};    ///< for the list; not what makes two targets the same
+    juce::String parameterName{}; ///< likewise
 
-    bool operator==(const MidiTarget&) const = default;
+    bool operator==(const MidiTarget& other) const
+    {
+        return kind == other.kind && track == other.track && effect == other.effect &&
+               parameter == other.parameter;
+    }
 
     /** For the user: "Track 3 volume", "compressor: threshold". */
     [[nodiscard]] juce::String describe() const;

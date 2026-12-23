@@ -279,6 +279,7 @@ private:
     AnimationLink mixerSlide{*this, appearance::AnimationEffect::panelTransitions,
                              [this](double seconds) { mixerFrame(seconds); }};
     std::unique_ptr<ThemeCrossfade> crossfade;
+    controller::MidiControl midiControl{session}; // above the windows: the panel ends learning
     std::unique_ptr<PanelWindow> previewsWindow;
     std::unique_ptr<PanelWindow> animationsWindow;
     std::unique_ptr<PanelWindow> pluginManagerWindow;
@@ -289,7 +290,6 @@ private:
     std::unique_ptr<PanelWindow> coopStartWindow;
     std::unique_ptr<PanelWindow> coopSessionWindow;
     controller::CoopSession* coop = nullptr;
-    controller::MidiControl midiControl{session};
     std::uint64_t lastCoopRevision = 0;
     coop::Client::Status lastCoopStatus = coop::Client::Status::idle;
     StatusBar statusBar{session};

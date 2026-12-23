@@ -536,3 +536,49 @@ TEST_CASE("MIDI controllers are learnt, pick controls up and make one undo step 
     control.remove(0);
     CHECK(control.getAssignments().size() == 3);
 }
+
+TEST_CASE("A knob turned while the control is held does not take it over", "[controller][midi][learn]")
+{
+    using daw::controller::MidiControl;
+    using daw::controller::MidiTarget;
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto first = session.addTrack("A");
+    session.addAutomationPoint(ChainOwner::track(first), daw::model::AutomationTarget::volume(),
+                               {0, 0.5, 0.0});
+    session.setAutomationMode(ChainOwner::track(first), daw::model::AutomationMode::read);
+    MidiControl control(session);
+    control.assign(0, 7, {MidiTarget::Kind::trackVolume, 0, {}, {}});
+    const auto send = [&control](int value) {
+        [[maybe_unused]] const auto action = control.handle({0, 7, static_cast<std::uint8_t>(value)});
+    };
+
+    // Stopped with automation: held. Sweeping past the value does not catch it.
+    send(0);
+    send(127);
+    session.setAutomationMode(ChainOwner::track(first), daw::model::AutomationMode::off);
+    const double before = session.getProject().getTrack(0).getVolume();
+    send(126);
+    CHECK(session.getProject().getTrack(0).getVolume() == before);
+}
+
+TEST_CASE("A parameter assignment is listed by its names", "[controller][midi][learn]")
+{
+    using daw::controller::MidiControl;
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto first = session.addTrack("A");
+    const auto effect = session.addEffect(ChainOwner::track(first), "compressor");
+    session.update();
+    MidiControl control(session);
+    control.setLearning(true);
+    session.setEffectParameter(effect, "threshold", -20.0f);
+    [[maybe_unused]] const auto action = control.handle({0, 9, 1});
+    REQUIRE(control.getAssignments().size() == 1);
+    CHECK(control.getAssignments()[0].target.describe() == "Compressor: Threshold");
+
+    MidiControl other(session);
+    other.readJson(control.toJson());
+    REQUIRE(other.getAssignments().size() == 1);
+    CHECK(other.getAssignments()[0].target.describe() == "Compressor: Threshold");
+}

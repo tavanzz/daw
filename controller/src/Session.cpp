@@ -2953,11 +2953,12 @@ std::optional<double> Session::getControlValue(const ChainOwner& owner,
     return ownValue(owner, target);
 }
 
-void Session::setControl(const ChainOwner& owner, const model::AutomationTarget& target,
+bool Session::setControl(const ChainOwner& owner, const model::AutomationTarget& target,
                          double normalised)
 {
     if (!ownValue(owner, target) || !canMoveControl(owner, target))
-        return;
+        return false;
+    const auto before = getControlValue(owner, target).value_or(0.0);
     normalised = std::clamp(normalised, 0.0, 1.0);
 
     const auto now = juce::Time::getMillisecondCounter();
@@ -3002,6 +3003,10 @@ void Session::setControl(const ChainOwner& owner, const model::AutomationTarget&
     hardwareControl = MovedControl{owner, target};
     hardwareTime = now;
     hardwareUndoName = undoManager.getUndoDescription();
+
+    // Refused (someone else's lock) if it neither moved nor was there already.
+    const auto after = getControlValue(owner, target).value_or(before);
+    return std::abs(after - before) > 1e-6 || std::abs(after - normalised) < 1e-3;
 }
 
 std::optional<Session::MovedControl> Session::takeMovedControl()

@@ -75,7 +75,8 @@ juce::String MidiTarget::describe() const
     case Kind::parameter:
         break;
     }
-    return (effect.startsWith("plugin:") ? juce::String("Plugin") : effect) + ": " + parameter;
+    return (effectName.isNotEmpty() ? effectName : effect) + ": " +
+           (parameterName.isNotEmpty() ? parameterName : parameter);
 }
 
 void MidiControl::assign(int channel, int number, const MidiTarget& target)
@@ -128,6 +129,8 @@ juce::var MidiControl::toJson() const
         {
             object->setProperty("effect", target.effect);
             object->setProperty("parameter", target.parameter);
+            object->setProperty("effectName", target.effectName);
+            object->setProperty("parameterName", target.parameterName);
         }
         list.add(juce::var(object));
     }
@@ -147,7 +150,8 @@ void MidiControl::readJson(const juce::var& json)
             if (found == std::end(kindNames) || !entry["channel"].isInt() || !entry["controller"].isInt())
                 continue;
             MidiTarget target{found->kind, std::max(0, static_cast<int>(entry["track"])),
-                              entry["effect"].toString(), entry["parameter"].toString()};
+                              entry["effect"].toString(), entry["parameter"].toString(),
+                              entry["effectName"].toString(), entry["parameterName"].toString()};
             assign(entry["channel"], entry["controller"], target);
         }
     changed();
@@ -222,7 +226,8 @@ std::optional<TransportAction> MidiControl::handle(const engine::io::ControlChan
             if (!pickup.engaged && !passes && std::abs(value - *current) > pickupDistance)
                 return std::nullopt;
         }
-        session.setControl(found->owner, found->target, value);
+        if (!session.setControl(found->owner, found->target, value))
+            return std::nullopt; // held: the knob has to catch it once it can move
         pickup.engaged = true;
         pickup.set = session.getControlValue(found->owner, found->target).value_or(value);
         return std::nullopt;
@@ -309,7 +314,15 @@ std::optional<MidiTarget> MidiControl::targetOf(const Session::MovedControl& mov
         const auto effect = session.getEffect(control.object);
         if (!effect)
             return std::nullopt;
-        return MidiTarget{MidiTarget::Kind::parameter, 0, kindOf(*effect), control.parameter};
+        MidiTarget target{MidiTarget::Kind::parameter, 0, kindOf(*effect), control.parameter};
+        if (const auto instance = session.getEffectInstance(control.object))
+        {
+            const auto& description = instance->getDescription();
+            target.effectName = description.name;
+            if (const int index = description.indexOf(control.parameter); index >= 0)
+                target.parameterName = description.parameters[static_cast<std::size_t>(index)].name;
+        }
+        return target;
     }
     if (control.kind == model::AutomationTarget::Kind::sendLevel)
         return std::nullopt; // not assignable
