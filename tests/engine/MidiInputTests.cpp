@@ -481,3 +481,39 @@ TEST_CASE("Live input plays along with the timeline's notes", "[engine][midi]")
     CHECK(instrument.probe->wellFormed);
     engine.collectGarbage();
 }
+
+TEST_CASE("Controllers are reported for assigning; assigned ones do not reach the tracks",
+          "[engine][midi][learn]")
+{
+    auto instrument = makeTestInstrument();
+    Engine engine;
+    SimulatedDevice device(engine, sampleRate, 0, {blockSize});
+    device.start();
+    engine.setArrangement(listeningTrack(instrument, InputMonitoring::on, false));
+
+    daw::engine::io::ControllerSet assigned;
+    assigned.set(2 * 128 + 74);
+    device.getHost().setAssignedControllers(assigned);
+
+    device.playMidi(100, juce::MidiMessage::controllerEvent(3, 74, 90)); // assigned
+    device.playMidi(200, juce::MidiMessage::controllerEvent(3, 71, 40));
+    device.playMidi(300, juce::MidiMessage::noteOn(3, 60, 1.0f));
+    REQUIRE(device.run(1024) == 0);
+
+    const auto& received = instrument.probe->received;
+    REQUIRE(received.size() == 2);
+    CHECK(received[0].event.type == midi::EventType::controller);
+    CHECK(received[0].event.number == 71);
+    CHECK(received[1].event.number == 60);
+
+    const auto first = device.getHost().takeControlChange();
+    const auto second = device.getHost().takeControlChange();
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(first->channel == 2);
+    CHECK(first->number == 74);
+    CHECK(first->value == 90);
+    CHECK(second->number == 71);
+    CHECK_FALSE(device.getHost().takeControlChange().has_value());
+    engine.collectGarbage();
+}
