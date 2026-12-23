@@ -664,7 +664,8 @@ Modules with one-way dependencies:
 - Plugins in the engine (Phase 7): `engine::plugins::PluginEffect` is an `fx::Effect`
   over JUCE's `AudioPluginInstance`, so chains, sends, bypass, delay compensation,
   automation, MIDI, the NaN guard and Panic come from `EffectInstance` and the mixer.
-  `create()` sets up the layout (`setUpStereoLayout()`); a mono input gets (L+R)/2,
+  `create()` sets up the layout (`setUpStereoLayout()`; an effect's second input
+  bus is its sidechain, stereo or else mono, and without a key hears its own input); a mono input gets (L+R)/2,
   a mono output both channels, an instrument adds its sound (silence in). MIDI
   reaches the plugin on its samples as MIDI 1.0 bytes, from a `MidiBuffer` sized in
   `prepare()`. Its parameters are described normalised 0..1, not smoothed
@@ -1500,7 +1501,8 @@ queue and freed on another thread. Mark audio-thread functions `noexcept` and sa
   RealtimeSanitizer also aborts on malloc, locks, blocking system calls and I/O.
   Keep Catch2 assertions outside the checked lambda (Catch2 allocates).
 - Test plugins (Phase 7, `tests/plugins/`): gain, latency (777 samples), synth (its
-  output shows the notes it holds, like `TestInstrument`), NaN, and two faulty ones
+  output shows the notes it holds, like `TestInstrument`), NaN, sidechain (VST3 only:
+  adds half its key), and two faulty ones
   that crash or hang when loaded, all doing what `core/TestPluginCore.h` says. They
   are written against the formats' SDKs, not JUCE (MIDI 1.0 velocities, so 7-bit
   values reach every format exactly): VST3 on every platform
@@ -1846,7 +1848,7 @@ Phase 4 decisions (agreed before starting):
 - Inserts are pre-fader on tracks and buses, post-fader on the master (a limiter
   there holds its ceiling in exports too). Buses go to the master only: no sends
   from buses, no bus to bus. A bus has inserts, volume, pan, mute and a meter, no
-  solo.
+  solo. (Phase 13 adds group buses, with solo and tracks routed into them.)
 - Post-fader sends tap after volume and pan, pre-fader sends after the inserts. A
   track that is not heard (mute, or another track soloed) sends nothing; solo never
   mutes a bus. A new send is post-fader at 0 dB (-inf to +6 dB); one send per bus
@@ -2697,7 +2699,7 @@ Phase 12 decisions:
   chosen and a partial last pass is kept as a take too.
 - The range does not follow edits of the loop made while recording (by anyone).
 
-Phase 13 (in progress): mixer groups and sidechain. A bus can be a group: tracks go into it
+Phase 13 (in review): mixer groups and sidechain. A bus can be a group: tracks go into it
 instead of the master, and it has mute and solo. The built-in compressor, then plugins, can
 be keyed by another track. Out of scope: groups inside groups, buses sending to buses or to
 groups, a bus as a sidechain source.
@@ -2710,8 +2712,9 @@ groups, a bus as a sidechain source.
 - [x] 4. Sidechain in the engine for the compressor, latency aligned
 - [x] 5. Session and co-op: editing, cycles, removal, recording, presets
 - [x] 6. Desktop UI: group strips, output and sidechain menus
-- [ ] 7. Sidechain for plugins
-- [ ] 8. UI tests in every theme, documents, listening tests, version 0.13.0
+- [x] 7. Sidechain for plugins
+- [x] 8. UI tests in every theme, documents, listening tests, version 0.13.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 170 to 177), waiting for the user
 
 Phase 13 decisions:
 
