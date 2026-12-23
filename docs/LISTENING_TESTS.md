@@ -382,3 +382,30 @@ Anything else (an edit lost or applied twice, a copy that differs, a lock that n
 goes, a crackle when someone else's change arrives) is a bug: note the check number,
 what you did and, if you can, the log of both apps (Help > Open Log Folder) and the
 server's.
+
+## Phase 10 checks (safety, clip editing, import and export)
+
+Build and open the app, run `python3 tools/make_listening_test_files.py`, and open
+`phase2/phase2-demo.dawproject`. Keep a copy of an MP3 song of yours at hand. Use
+headphones and a moderate volume.
+
+```bash
+cmake --preset release && cmake --build --preset release
+open build/release/app/daw_app_artefacts/Release/MICINSTATION.app
+```
+
+| # | Do | You should hear / see |
+|---|----|------------------------|
+| 144 | Move a clip, wait a minute and a half, then force the app to quit (Alt+Cmd+Esc, MICINSTATION, Force Quit). Open it again. | It offers to recover the unsaved work. Recover: the clip is where you moved it, the title shows unsaved changes, and the file on disk is as you last saved it. Undo history is empty. |
+| 145 | Save, move a clip, save again. Look in `Backups/` next to the project, open the newest backup. | It holds the project as it was before the last save, opens as a new unsaved project and plays. |
+| 146 | Select a drum clip, put the playhead in its middle and press S. Play across the cut, and loop around it. | Two clips; it sounds exactly as before: no click, no gap, no doubled hit. |
+| 147 | Copy two clips (Cmd+C), click later on the timeline, paste (Cmd+V). Cut one (Cmd+X) and undo. In the piano roll of a MIDI clip, copy a few notes and paste them. | Copies land at the playhead with the same spacing, on their tracks. Undo brings everything back in one step each. |
+| 148 | On a sustained clip drag the top left handle right by a bar, the top right handle left by a bar. Play. | A smooth rise from silence and fall to silence, following the lines drawn; the waveform shrinks under them. |
+| 149 | Drag the clip's dB tag down to about -12 dB, up to +6 dB, then double-click it. | Quieter, louder, then as before; the waveform follows. |
+| 150 | Put two clips of sustained material on one track so that they overlap by a bar, select both, Alt+Cmd+F. Play through. | One passes into the other with no dip, no bump and no click; the upper clip shows its fade. |
+| 151 | Drag your MP3 onto the tracks in a project never saved. | It asks where to save the project, then the song appears; `Audio/` next to the project holds a WAV of it. It plays at the right pitch and length, from start to end; seeking in the middle is immediate. A short silence at the very start is normal for MP3. |
+| 152 | Export the project as FLAC 24-bit and as MP3 320 kbit/s (File > Export). Open both in Music or QuickTime. | Both sound like the project; the FLAC is smaller than the WAV export, the MP3 much smaller. |
+| 153 | Export with "Stems" on (WAV 24-bit), with a reverb on a bus and a compressor on the master. Import all the stems into a new project at position 0 and play. | A folder "<name> stems" with a file per track and bus, all the same length; together they sound like the mix without the master's compressor. |
+
+Anything else (a click at a cut or a fade, a stem that differs, a file another program
+cannot open) is a bug: note the check number and what you did.

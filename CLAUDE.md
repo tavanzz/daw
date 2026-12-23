@@ -2551,7 +2551,7 @@ Phase 9 decisions (agreed before starting):
 - Accounts and server access are the user's: the Hetzner account and server, making the
   image's package public on GitHub, handing out the server link (`docs/SERVER.md`).
 
-Phase 10 (in progress): work kept safe, clip editing, export. A recovery copy written
+Phase 10 (in review): work kept safe, clip editing, export. A recovery copy written
 while working and backups of earlier saves; splitting, cutting, copying and pasting
 clips and notes; clip gain, fades and crossfades; MP3 and FLAC import; FLAC, stem and
 MP3 export. Out of scope: track reordering and colours, groups, sidechain, normalise,
@@ -2569,7 +2569,8 @@ reverse, consolidate, loop recording.
 - [x] 9. FLAC export
 - [x] 10. Stem export
 - [x] 11. MP3 export
-- [ ] 12. UI tests in every theme, documents, listening tests, version 0.10.0
+- [x] 12. UI tests in every theme, documents, listening tests, version 0.10.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 144 to 153), waiting for the user
 
 Phase 10 decisions (agreed before starting):
 
