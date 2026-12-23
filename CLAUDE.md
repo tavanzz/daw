@@ -2690,7 +2690,7 @@ be keyed by another track. Out of scope: groups inside groups, buses sending to 
 groups, a bus as a sidechain source.
 
 - [ ] 0. Plan (this list) and draft pull request
-- [ ] 1. Model: bus kind, a track's output, group solo, an effect's sidechain source;
+- [x] 1. Model: bus kind, a track's output, group solo, an effect's sidechain source;
       project format 9, network protocol 4
 - [ ] 2. Groups in the arrangement and the mixer
 - [ ] 3. Audibility (one rule for mute and solo) and stems

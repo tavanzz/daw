@@ -106,7 +106,10 @@ public:
     [[nodiscard]] int indexOfBus(ObjectId busId) const; ///< -1 if there is none
     /** At the end, at 0 dB in the centre, with no effects. */
     Bus addBus(const juce::String& name, juce::UndoManager* undoManager = nullptr);
-    /** Also removes every send to it (and their automation). */
+    /** A group bus: see Bus::isGroup(). */
+    Bus addGroup(const juce::String& name, juce::UndoManager* undoManager = nullptr);
+    /** Also removes every send to it (and their automation) and takes its tracks back to
+        the master. */
     void removeBus(int index, juce::UndoManager* undoManager = nullptr);
 
     // Master bus

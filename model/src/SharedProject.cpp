@@ -265,6 +265,9 @@ bool isPersonalProperty(const juce::Identifier& nodeType, const juce::Identifier
                || property == ids::punchEnabled || property == ids::recordingBitsPerSample
                || property == ids::idRangeFirst || property == ids::idRangeLast;
 
+    if (nodeType == ids::bus)
+        return property == ids::solo;
+
     if (nodeType == ids::track)
         return property == ids::armed || property == ids::inputChannel
                || property == ids::inputStereo || property == ids::monitoring

@@ -123,7 +123,7 @@ TEST_CASE("The file format is exactly the documented JSON", "[model][file]")
     // and add a migration, then update this text.
     const auto expected = R"({
   "format": "daw-project",
-  "formatVersion": 8,
+  "formatVersion": 9,
   "project": {
     "tempo": 128.0,
     "timeSignature": {
@@ -1750,4 +1750,55 @@ TEST_CASE("A version 7 project opens unchanged as version 8", "[model][file]")
     CHECK(loaded.fileFormatVersion == 7);
     CHECK_FALSE(loaded.project->getTrack(0).getClip(0).getTakes());
     CHECK(loaded.project->getTrack(0).getClip(0).getOffset() == 5);
+}
+
+TEST_CASE("Groups, outputs and sidechains are saved, checked on load and cleared with their targets",
+          "[model][file][groups]")
+{
+    daw::model::Project project;
+    project.addTrack("Kick", nullptr);
+    project.addTrack("Bass", nullptr);
+    auto kick = project.getTrack(0);
+    auto bass = project.getTrack(1);
+    const auto aux = project.addBus("Reverb").getId();
+    auto group = project.addGroup("Drums");
+    CHECK(group.isGroup());
+    CHECK_FALSE(project.getBus(0).isGroup());
+    kick.setOutput(group.getId());
+    auto compressor = bass.getEffects().add("compressor", 0, {});
+    compressor.setSidechain(kick.getId());
+
+    // Audibility: a soloed group is its tracks; a muted one silences them.
+    group.setSoloed(true);
+    CHECK(project.isTrackAudible(0));
+    CHECK_FALSE(project.isTrackAudible(1));
+    group.setMuted(true);
+    CHECK_FALSE(project.isTrackAudible(0));
+    group.setMuted(false);
+
+    const auto json = daw::model::toJson(project, juce::File("/tmp"));
+    const auto loaded = daw::model::fromJson(json, juce::File("/tmp"));
+    REQUIRE(loaded.project.has_value());
+    CHECK(loaded.project->getTrack(0).getOutput() == group.getId());
+    CHECK(loaded.project->getBus(1).isGroup());
+    CHECK(loaded.project->getBus(1).isSoloed());
+    CHECK(loaded.project->getTrack(1).getEffects().getEffect(0).getSidechain() == kick.getId());
+    CHECK(daw::model::toJson(*loaded.project, juce::File("/tmp")) == json);
+
+    // Removing the key track clears the sidechain; removing the group, the output.
+    project.removeTrack(0);
+    CHECK(project.getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
+    project.getTrack(0).setOutput(group.getId());
+    project.removeBus(1);
+    CHECK(project.getTrack(0).getOutput() == 0);
+    juce::ignoreUnused(aux);
+
+    // What points at nothing, or at the wrong kind, is left out on load.
+    const auto odd = daw::model::fromJson(
+        R"({"format": "daw-project", "formatVersion": 9, "project": {"buses": [{"id": 7, "name": "Aux"}],
+            "tracks": [{"output": 7, "sends": [], "effects": [{"type": "compressor", "sidechain": 99}]}]}})",
+        juce::File("/tmp"));
+    REQUIRE(odd.project.has_value());
+    CHECK(odd.project->getTrack(0).getOutput() == 0);
+    CHECK(odd.project->getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
 }

@@ -28,6 +28,19 @@ juce::String Effect::getType() const
     return state[ids::type].toString();
 }
 
+ObjectId Effect::getSidechain() const
+{
+    return static_cast<ObjectId>(state.getProperty(ids::sidechain, juce::int64{0}));
+}
+
+void Effect::setSidechain(ObjectId trackId, juce::UndoManager* undoManager)
+{
+    if (trackId == 0)
+        state.removeProperty(ids::sidechain, undoManager);
+    else
+        state.setProperty(ids::sidechain, trackId, undoManager);
+}
+
 bool Effect::isBypassed() const
 {
     return static_cast<bool>(state[ids::bypass]);

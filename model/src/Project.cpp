@@ -90,8 +90,21 @@ Track Project::addTrack(const juce::String& name, TrackKind kind, juce::UndoMana
 
 void Project::removeTrack(int index, juce::UndoManager* undoManager)
 {
-    if (index >= 0 && index < getNumTracks())
-        state.removeChild(index, undoManager);
+    if (index < 0 || index >= getNumTracks())
+        return;
+    // Effects keyed by it lose their key.
+    const auto id = getTrack(index).getId();
+    const auto clear = [id, undoManager](EffectList effects) {
+        for (int i = 0; i < effects.getNumEffects(); ++i)
+            if (auto effect = effects.getEffect(i); effect.getSidechain() == id)
+                effect.setSidechain(0, undoManager);
+    };
+    for (int t = 0; t < getNumTracks(); ++t)
+        clear(getTrack(t).getEffects());
+    for (int b = 0; b < getNumBuses(); ++b)
+        clear(getBus(b).getEffects());
+    clear(getMasterEffects());
+    state.removeChild(index, undoManager);
 }
 
 int Project::getNumBuses() const
@@ -126,6 +139,13 @@ Bus Project::addBus(const juce::String& name, juce::UndoManager* undoManager)
     return Bus(busState);
 }
 
+Bus Project::addGroup(const juce::String& name, juce::UndoManager* undoManager)
+{
+    auto bus = addBus(name, undoManager);
+    juce::ValueTree(bus.getState()).setProperty(ids::group, true, undoManager);
+    return bus;
+}
+
 void Project::removeBus(int index, juce::UndoManager* undoManager)
 {
     if (index < 0 || index >= getNumBuses())
@@ -137,6 +157,8 @@ void Project::removeBus(int index, juce::UndoManager* undoManager)
         auto track = getTrack(trackIndex);
         if (const int send = track.indexOfSendTo(busId); send >= 0)
             track.removeSend(send, undoManager);
+        if (track.getOutput() == busId)
+            track.setOutput(0, undoManager);
     }
 
     state.getChildWithName(ids::buses).removeChild(index, undoManager);
@@ -157,6 +179,9 @@ bool Project::isAnyTrackSoloed() const
     for (int index = 0; index < getNumTracks(); ++index)
         if (getTrack(index).isSoloed())
             return true;
+    for (int index = 0; index < getNumBuses(); ++index)
+        if (getBus(index).isGroup() && getBus(index).isSoloed())
+            return true;
 
     return false;
 }
@@ -164,7 +189,14 @@ bool Project::isAnyTrackSoloed() const
 bool Project::isTrackAudible(int index) const
 {
     const auto track = getTrack(index);
-    return !track.isMuted() && (track.isSoloed() || !isAnyTrackSoloed());
+    bool groupMuted = false;
+    bool groupSoloed = false;
+    if (const int bus = indexOfBus(track.getOutput()); bus >= 0 && getBus(bus).isGroup())
+    {
+        groupMuted = getBus(bus).isMuted();
+        groupSoloed = getBus(bus).isSoloed();
+    }
+    return !track.isMuted() && !groupMuted && (track.isSoloed() || groupSoloed || !isAnyTrackSoloed());
 }
 
 std::optional<ClipLocation> Project::findClip(ObjectId clipId) const

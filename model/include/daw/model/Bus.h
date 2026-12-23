@@ -26,6 +26,12 @@ public:
     [[nodiscard]] bool isMuted() const;
     void setMuted(bool shouldBeMuted, juce::UndoManager* undoManager = nullptr);
 
+    /** A group: tracks go into it instead of the master, and it can be soloed. Made so
+        (Project::addGroup()) and never changed. An aux bus is one that is not. */
+    [[nodiscard]] bool isGroup() const;
+    [[nodiscard]] bool isSoloed() const; ///< a group only; personal, as a track's solo
+    void setSoloed(bool shouldBeSoloed, juce::UndoManager* undoManager = nullptr);
+
     [[nodiscard]] EffectList getEffects() const;
     [[nodiscard]] Automation getAutomation() const;
 
