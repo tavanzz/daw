@@ -1078,7 +1078,8 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                        openLogFolder, showAbout, checkForUpdates, toggleCheckAtLaunch,
                        toggleIncludePreReleases, toggleCrashReports, showPrivacy, coopHost, coopJoin,
                        coopShowSession, coopCopyInvite, coopPlayForEveryone, coopStopForEveryone,
-                       coopToggleFollow, coopLeave, coopClose});
+                       coopToggleFollow, coopLeave, coopClose, splitClips,
+                       cutSelection, copySelection, pasteClipboard});
 
     const auto numThemes = static_cast<int>(themes.getLibrary().getThemes().size());
     for (int index = 0; index < std::min(numThemes, lastTheme - firstTheme + 1); ++index)
@@ -1245,6 +1246,26 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
         result.addDefaultKeypress('d', command);
         result.setActive(arrangeView.hasSelection() || pianoRoll.hasSelection());
         break;
+    case splitClips:
+        result.setInfo("Split at Playhead", "Splits the selected clips where the playhead is", "Edit", 0);
+        result.addDefaultKeypress('s', 0);
+        result.setActive(arrangeView.hasSelection());
+        break;
+    case cutSelection:
+        result.setInfo("Cut", "Cuts the selected clips (or notes)", "Edit", 0);
+        result.addDefaultKeypress('x', command);
+        result.setActive(arrangeView.hasSelection() || pianoRoll.hasSelection());
+        break;
+    case copySelection:
+        result.setInfo("Copy", "Copies the selected clips (or notes)", "Edit", 0);
+        result.addDefaultKeypress('c', command);
+        result.setActive(arrangeView.hasSelection() || pianoRoll.hasSelection());
+        break;
+    case pasteClipboard:
+        result.setInfo("Paste", "Pastes at the playhead", "Edit", 0);
+        result.addDefaultKeypress('v', command);
+        result.setActive(session.canPasteClips() || pianoRoll.canPaste());
+        break;
     case togglePianoRoll:
         result.setInfo("Piano Roll", "Shows or hides the piano roll (double-click a MIDI clip)",
                        "View", 0);
@@ -1400,6 +1421,9 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
     case newMidiTrack:
     case duplicate:
     case deleteSelection:
+    case splitClips:
+    case cutSelection:
+    case pasteClipboard:
         if (recording)
             result.setActive(false);
         break;
@@ -1450,6 +1474,28 @@ bool MainComponent::perform(const InvocationInfo& info)
             pianoRoll.duplicateSelection();
         else
             arrangeView.duplicateSelection();
+        break;
+    case splitClips:
+        arrangeView.splitSelection();
+        break;
+    case cutSelection:
+        if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))
+            pianoRoll.cutSelection();
+        else
+            arrangeView.cutSelection();
+        break;
+    case copySelection:
+        if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))
+            pianoRoll.copySelection();
+        else
+            arrangeView.copySelection();
+        commandManager.commandStatusChanged(); // there is something to paste now
+        break;
+    case pasteClipboard:
+        if (pianoRoll.isShowing() && pianoRoll.hasKeyboardFocus(true))
+            pianoRoll.paste();
+        else
+            arrangeView.paste();
         break;
     case togglePianoRoll:
         showPianoRoll(!(mixerVisible && showingPianoRoll));

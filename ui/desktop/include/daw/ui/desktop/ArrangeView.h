@@ -53,6 +53,12 @@ public:
 
     /** Copies the selected clips right after themselves. */
     void duplicateSelection();
+    /** Splits the selected clips the playhead is inside. */
+    void splitSelection();
+    void copySelection();
+    void cutSelection();
+    /** Pastes at the playhead, onto the selected clip's track if they fit there. */
+    void paste();
 
     /** A MIDI clip to open in the piano roll (double-clicked). */
     std::function<void(model::ObjectId clipId)> onOpenClip;

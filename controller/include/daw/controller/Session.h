@@ -356,6 +356,19 @@ public:
     void moveClip(model::ObjectId clipId, model::ObjectId toTrackId, model::Ticks position);
     void setClipBounds(model::ObjectId clipId, const model::ClipBounds& bounds);
     void deleteClips(const std::vector<model::ObjectId>& clipIds);
+    /** Splits those of the clips that the position is inside: one undo step. Returns
+        the new right-hand clips. */
+    std::vector<model::ObjectId> splitClips(const std::vector<model::ObjectId>& clipIds,
+                                            model::Ticks position);
+    /** Remembers the clips as they are, with their places relative to the earliest,
+        for pasteClips(). Kept until another project is opened. */
+    void copyClips(const std::vector<model::ObjectId>& clipIds);
+    [[nodiscard]] bool canPasteClips() const noexcept { return !clipboard.empty(); }
+    /** Pastes the copied clips with the earliest at position, one undo step: clips of
+        one track go to targetTrack if it is of their kind, else each to the track it
+        came from (a new one if that is gone). Returns the new clips. */
+    std::vector<model::ObjectId> pasteClips(model::Ticks position,
+                                            std::optional<model::ObjectId> targetTrack);
 
     /** Copies each clip right after itself on its track (at its end), on top. One
         undo step. Returns the copies' ids, in order. */
@@ -585,6 +598,15 @@ private:
     void copyRecordingsTo(const juce::File& newProjectDirectory);
     /** The journal's recordings that exist and that no clip uses, to be offered. */
     void offerJournalRecordings();
+    struct CopiedClip
+    {
+        juce::ValueTree state;
+        model::Ticks offsetFromFirst = 0;
+        model::ObjectId trackId = 0;
+        bool midi = false;
+    };
+    std::vector<CopiedClip> clipboard;
+
     void writeJournal();
     void leaveProject();
     void requestAllSources();

@@ -106,7 +106,11 @@ public:
         coopClose,
         // One command per theme of the library, in menu order (Cmd+1, Cmd+2, ...).
         firstTheme = 0x2100,
-        lastTheme = firstTheme + 8
+        lastTheme = firstTheme + 8,
+        splitClips,
+        cutSelection,
+        copySelection,
+        pasteClipboard
     };
 
     /** pluginLibrary: the app's plugins (null: only the built-in effects). */

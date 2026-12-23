@@ -472,6 +472,10 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
         }
 
         std::vector<engine::ClipPlacement> placements;
+        // Pieces of one split clip have the same file and the same origin (where its
+        // sample 0 would be): they are placed from the same origin sample, so they go
+        // on without a gap or a repeat whatever the rounding.
+        std::map<std::pair<const engine::AudioSource*, model::Ticks>, juce::int64> origins;
         for (int clipIndex = 0; clipIndex < track.getNumClips(); ++clipIndex)
         {
             const auto clip = track.getClip(clipIndex);
@@ -480,7 +484,14 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
             auto source = sources ? sources(clip.getAudioFile()) : nullptr;
 
             const juce::int64 start = toSamples(clip.getPosition());
-            const juce::int64 sourceStart = toSamples(clip.getOffset());
+            juce::int64 sourceStart = toSamples(clip.getOffset());
+            if (source != nullptr)
+            {
+                const auto [origin, first] = origins.try_emplace(
+                    {source.get(), clip.getPosition() - clip.getOffset()}, start - sourceStart);
+                if (!first)
+                    sourceStart = std::max<juce::int64>(0, start - origin->second);
+            }
             juce::int64 length = 0;
 
             if (const auto end = clip.getEnd())

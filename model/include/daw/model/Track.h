@@ -163,6 +163,11 @@ public:
     Clip addCopyOf(const Clip& clip, Ticks newPosition, juce::UndoManager* undoManager = nullptr);
     void removeClip(int index, juce::UndoManager* undoManager = nullptr);
 
+    /** Splits the clip at a timeline position inside it: the clip keeps what comes
+        before, and the rest becomes a new clip just above it (returned). Empty if the
+        position is not inside the clip, or its length is not known yet. */
+    std::optional<Clip> splitClip(int index, Ticks position, juce::UndoManager* undoManager = nullptr);
+
     [[nodiscard]] EffectList getEffects() const;
     [[nodiscard]] Automation getAutomation() const;
 

@@ -136,8 +136,12 @@ juce::PopupMenu MainWindow::getMenuForIndex(int menuIndex, const juce::String&)
         add(MainComponent::undo);
         add(MainComponent::redo);
         menu.addSeparator();
+        add(MainComponent::cutSelection);
+        add(MainComponent::copySelection);
+        add(MainComponent::pasteClipboard);
         add(MainComponent::duplicate);
         add(MainComponent::deleteSelection);
+        add(MainComponent::splitClips);
         menu.addSeparator();
         add(MainComponent::quantiseNotes);
         break;

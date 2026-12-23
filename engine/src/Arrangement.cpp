@@ -184,19 +184,8 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
             if (clip->source == nullptr)
                 continue;
 
-            const juce::int64 sourceStart = clip->sourceStart + (part.start - clip->start);
-            const juce::int64 sourceEnd = sourceStart + (part.end - part.start);
-
-            // Natural edges: the first and last sample of the file.
-            const bool cutStart = sourceStart > 0;
-            const bool cutEnd = sourceEnd < clip->source->getLength();
-
-            const juce::int64 length = part.end - part.start;
-            const juce::int64 room = cutStart && cutEnd ? length / 2 : length;
-            const auto fade = static_cast<int>(std::min<juce::int64>(fadeLength, room));
-
-            segments.push_back({clip->source.get(), part.start, part.end, sourceStart,
-                                cutStart ? fade : 0, cutEnd ? fade : 0});
+            segments.push_back({clip->source.get(), part.start, part.end,
+                                clip->sourceStart + (part.start - clip->start), 0, 0});
         }
 
         cover(covered, clip->start, clip->end);
@@ -204,7 +193,36 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
 
     std::sort(segments.begin(), segments.end(),
               [](const ClipSegment& a, const ClipSegment& b) { return a.start < b.start; });
-    return segments;
+
+    // What goes straight on is one segment: a fade there would be heard as a dip.
+    std::vector<ClipSegment> joined;
+    for (const auto& segment : segments)
+    {
+        if (!joined.empty())
+        {
+            auto& last = joined.back();
+            if (last.source == segment.source && last.end == segment.start
+                && last.sourceStart + (last.end - last.start) == segment.sourceStart)
+            {
+                last.end = segment.end;
+                continue;
+            }
+        }
+        joined.push_back(segment);
+    }
+
+    for (auto& segment : joined)
+    {
+        // Natural edges: the first and last sample of the file.
+        const juce::int64 length = segment.end - segment.start;
+        const bool cutStart = segment.sourceStart > 0;
+        const bool cutEnd = segment.sourceStart + length < segment.source->getLength();
+        const juce::int64 room = cutStart && cutEnd ? length / 2 : length;
+        const auto fade = static_cast<int>(std::min<juce::int64>(fadeLength, room));
+        segment.fadeInLength = cutStart ? fade : 0;
+        segment.fadeOutLength = cutEnd ? fade : 0;
+    }
+    return joined;
 }
 
 } // namespace daw::engine

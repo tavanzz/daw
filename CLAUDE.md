@@ -1368,6 +1368,15 @@ Modules with one-way dependencies:
   holds an inter-process lock on its copy: one nobody holds is offered at the next start
   (Recover / Delete / Not Now), and recovering opens it as unsaved changes to its file.
 
+- Splitting and the clipboard (Phase 10): `Track::splitClip()` puts the rest just above
+  the clip (a MIDI note crossing the cut ends there). `flattenClips()` joins pieces that
+  meet and go on with the same audio into one segment, and `buildArrangement()` places
+  pieces with the same file and origin (position - offset) from the same origin sample,
+  so a split clip plays bit for bit as before. `Session::copyClips()` / `pasteClips()`
+  keep an app clipboard (emptied with the project); notes use
+  `controller::copiedNotes()` / `pastedNotes()`, kept by the piano roll. S splits at the
+  playhead, Cmd+X/C/V.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2513,8 +2522,8 @@ reverse, consolidate, loop recording.
 - [x] 0. Plan (this list) and draft pull request
 - [x] 1. Recovery copy: written every 60 s while there are changes, offered after a crash
 - [x] 2. Backups of earlier saves in `Backups/`
-- [ ] 3. Split clips at the playhead; a split clip sounds bit for bit as before
-- [ ] 4. Cut, copy and paste clips and notes
+- [x] 3. Split clips at the playhead; a split clip sounds bit for bit as before
+- [x] 4. Cut, copy and paste clips and notes
 - [ ] 5. Clip gain and fades: project format 7, network protocol 2, engine
 - [ ] 6. Clip gain and fades in the desktop UI
 - [ ] 7. Crossfades between overlapping clips

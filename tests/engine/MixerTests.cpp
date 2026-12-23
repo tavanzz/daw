@@ -347,10 +347,11 @@ TEST_CASE("The clip on top hides what it covers", "[engine][mixer][flatten]")
             {below, 0, 100, 0}, {above, 100, 200, 100}, {below, 50, 150, 50}};
         const auto segments = daw::engine::flattenClips(clips, fade);
 
-        REQUIRE(segments.size() == 3);
-        CHECK(segments[0] == ClipSegment{below.get(), 0, 50, 0, 0, fade});
-        CHECK(segments[1] == ClipSegment{below.get(), 50, 150, 50, fade, fade});
-        CHECK(segments[2] == ClipSegment{above.get(), 150, 200, 150, fade, fade});
+        // The clip on top goes straight on from what it covers of its own file: one
+        // segment, with no dip where they meet.
+        REQUIRE(segments.size() == 2);
+        CHECK(segments[0] == ClipSegment{below.get(), 0, 150, 0, 0, fade});
+        CHECK(segments[1] == ClipSegment{above.get(), 150, 200, 150, fade, fade});
     }
 }
 

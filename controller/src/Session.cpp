@@ -12,6 +12,7 @@
 #include "daw/model/ProjectFile.h"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -382,6 +383,7 @@ void Session::replaceProject(model::Project newProject)
     undoManager.clearUndoHistory();
     inGesture = false;
     unsavedChanges = false;
+    clipboard.clear(); // its files belong to the project that goes
     sources.clear();
     instrumentSamples.clear();
     meters.clear();
@@ -1023,6 +1025,119 @@ void Session::deleteClips(const std::vector<model::ObjectId>& clipIds)
         started = true;
         project.removeClip(clipId, &undoManager);
     }
+}
+
+std::vector<model::ObjectId> Session::splitClips(const std::vector<model::ObjectId>& clipIds,
+                                                 model::Ticks position)
+{
+    std::vector<model::ObjectId> rest;
+    std::vector<model::ObjectId> inside;
+    for (const auto clipId : clipIds)
+        if (const auto location = project.findClip(clipId))
+        {
+            const auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
+            const auto end = clip.getEnd();
+            if (end && position > clip.getPosition() && position < *end)
+                inside.push_back(clipId);
+        }
+    if (inside.empty()
+        || !startEdit(inside.size() == 1 ? "Split Clip" : "Split Clips", scopesOfClips(inside)))
+        return rest;
+
+    for (const auto clipId : inside)
+    {
+        const auto location = project.findClip(clipId);
+        if (auto second = project.getTrack(location->trackIndex)
+                              .splitClip(location->clipIndex, position, &undoManager))
+            rest.push_back(second->getId());
+    }
+    return rest;
+}
+
+void Session::copyClips(const std::vector<model::ObjectId>& clipIds)
+{
+    std::vector<CopiedClip> copied;
+    auto first = std::numeric_limits<model::Ticks>::max();
+    // In timeline stacking order, so overlapping clips paste as they lie.
+    for (int t = 0; t < project.getNumTracks(); ++t)
+    {
+        const auto track = project.getTrack(t);
+        for (int c = 0; c < track.getNumClips(); ++c)
+        {
+            const auto clip = track.getClip(c);
+            if (std::find(clipIds.begin(), clipIds.end(), clip.getId()) == clipIds.end())
+                continue;
+            copied.push_back({clip.getState().createCopy(), clip.getPosition(), track.getId(),
+                              clip.isMidi()});
+            first = std::min(first, clip.getPosition());
+        }
+    }
+    if (copied.empty())
+        return;
+    for (auto& clip : copied)
+        clip.offsetFromFirst -= first;
+    clipboard = std::move(copied);
+}
+
+std::vector<model::ObjectId> Session::pasteClips(model::Ticks position,
+                                                 std::optional<model::ObjectId> targetTrack)
+{
+    std::vector<model::ObjectId> pasted;
+    if (clipboard.empty())
+        return pasted;
+
+    const bool oneTrack = std::all_of(clipboard.begin(), clipboard.end(), [this](const CopiedClip& c) {
+        return c.trackId == clipboard.front().trackId;
+    });
+    const auto fits = [this](model::ObjectId trackId, bool midi) {
+        const int index = project.indexOfTrack(trackId);
+        return index >= 0 && project.getTrack(index).isMidi() == midi;
+    };
+
+    // Where each goes (0: a new track, one for all that came from the same track).
+    std::vector<model::ObjectId> targets;
+    std::vector<model::EditScope> scopes;
+    for (const auto& clip : clipboard)
+    {
+        model::ObjectId target = 0;
+        if (oneTrack && targetTrack && fits(*targetTrack, clip.midi))
+            target = *targetTrack;
+        else if (fits(clip.trackId, clip.midi))
+            target = clip.trackId;
+        targets.push_back(target);
+        scopes.push_back(target != 0 ? model::EditScope::track(target) : model::EditScope::project());
+    }
+    if (!startEdit(clipboard.size() == 1 ? "Paste Clip" : "Paste Clips", scopes))
+        return pasted;
+
+    std::map<model::ObjectId, model::ObjectId> newTracks; // by the track they came from
+    position = std::max(model::Ticks{0}, position);
+    for (std::size_t i = 0; i < clipboard.size(); ++i)
+    {
+        const auto& copy = clipboard[i];
+        auto target = targets[i];
+        if (target == 0)
+        {
+            auto& added = newTracks[copy.trackId];
+            if (added == 0)
+            {
+                const auto name = "Track " + juce::String(project.getNumTracks() + 1);
+                auto track = project.addTrack(
+                    name, copy.midi ? model::TrackKind::midi : model::TrackKind::audio, &undoManager);
+                if (copy.midi)
+                    track.setInstrument(defaultInstrument, {}, &undoManager);
+                added = track.getId();
+            }
+            target = added;
+        }
+        auto track = project.getTrack(project.indexOfTrack(target));
+        const model::Clip source{copy.state};
+        if (!copy.midi)
+            sources.request(source.getAudioFile());
+        pasted.push_back(
+            track.addCopyOf(source, position + copy.offsetFromFirst, &undoManager).getId());
+    }
+    return pasted;
 }
 
 std::vector<model::ObjectId> Session::duplicateClips(const std::vector<model::ObjectId>& clipIds)

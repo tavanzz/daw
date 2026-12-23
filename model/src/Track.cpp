@@ -288,6 +288,26 @@ Clip Track::addCopyOf(const Clip& clip, Ticks newPosition, juce::UndoManager* un
     return copied;
 }
 
+std::optional<Clip> Track::splitClip(int index, Ticks position, juce::UndoManager* undoManager)
+{
+    if (index < 0 || index >= getNumClips())
+        return std::nullopt;
+    auto clip = getClip(index);
+    const auto end = clip.getEnd();
+    if (!end || position <= clip.getPosition() || position >= *end)
+        return std::nullopt;
+
+    const auto before = position - clip.getPosition();
+    auto rest = clip.getState().createCopy();
+    rest.setProperty(ids::id, detail::nextObjectId(state), nullptr);
+    Clip second{rest};
+    second.setBounds({position, clip.getOffset() + before, *end - position});
+    // The new clip first: shortening the old one must not be seen without it.
+    state.addChild(rest, index + 1, undoManager);
+    clip.setBounds({clip.getPosition(), clip.getOffset(), before}, undoManager);
+    return second;
+}
+
 void Track::removeClip(int index, juce::UndoManager* undoManager)
 {
     if (index >= 0 && index < getNumClips())

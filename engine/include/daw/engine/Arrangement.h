@@ -273,7 +273,8 @@ inline constexpr double clipEdgeFadeSeconds = 0.005;
     is heard, sorted by start. Edges that cut into the audio (where a clip was
     trimmed, or where another clip covers it) get a fade of fadeLength samples; the
     natural start and end of a file never do, so an untrimmed file plays exactly as
-    it is. Message thread: allocates.
+    it is. Pieces that meet and go on with the same audio (a split clip) are one
+    segment, with no fades between them. Message thread: allocates.
 */
 [[nodiscard]] std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips,
                                                     int fadeLength);

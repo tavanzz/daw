@@ -80,6 +80,40 @@ std::optional<std::vector<model::Note>> transposed(std::vector<model::Note> note
     return notes;
 }
 
+std::vector<model::Note> copiedNotes(const std::vector<model::Note>& notes, const NoteIds& selected)
+{
+    std::vector<model::Note> copied;
+    for (const auto& note : notes)
+        if (selected.empty() || selected.contains(note.id))
+            copied.push_back(note);
+    if (copied.empty())
+        return copied;
+    auto first = copied.front().start;
+    for (const auto& note : copied)
+        first = std::min(first, note.start);
+    for (auto& note : copied)
+        note.start -= first;
+    return copied;
+}
+
+NoteDragResult pastedNotes(std::vector<model::Note> notes, const std::vector<model::Note>& copied,
+                           model::Ticks at)
+{
+    std::int32_t id = 0;
+    for (const auto& note : notes)
+        id = std::max(id, note.id);
+
+    NoteIds selection;
+    for (auto note : copied)
+    {
+        note.id = ++id;
+        note.start = std::max(model::Ticks{0}, note.start + at);
+        selection.insert(note.id);
+        notes.push_back(note);
+    }
+    return {std::move(notes), std::move(selection)};
+}
+
 NoteDragResult movedNotes(const std::vector<model::Note>& original, const NoteIds& selected,
                           std::int32_t grabbed, model::Ticks pointerDelta, int keyDelta,
                           const ClipFrame& frame, const Snapper& snap, bool copy)
