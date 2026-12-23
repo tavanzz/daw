@@ -457,9 +457,10 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
 
     host.session.stop();
     // The writer and the hashing take real time, and nothing says "waiting" between the stop
-    // and the take becoming a clip: wait for the clip itself.
-    for (int wait = 0; wait < 2000
-                       && (host.session.getProject().getTrack(0).getNumClips() < 2
+    // and the take becoming a clip: wait for the clip itself, where it must end up. Build
+    // machines can be slow, hence the generous bound.
+    for (int wait = 0; wait < 20000
+                       && (guest.session.getProject().getTrack(0).getNumClips() < 2
                            || host.session.hasEditsWaitingForFiles());
          ++wait)
     {
