@@ -164,6 +164,8 @@ void SendSlots::showAddMenu()
     for (int b = 0; b < project.getNumBuses(); ++b)
     {
         const auto bus = project.getBus(b);
+        if (bus.isGroup())
+            continue;
         buses.push_back(bus.getId());
         menu.addItem(static_cast<int>(buses.size()), bus.getName(), track.indexOfSendTo(bus.getId()) < 0);
     }

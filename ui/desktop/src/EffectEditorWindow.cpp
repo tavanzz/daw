@@ -62,6 +62,13 @@ public:
         ThemedLookAndFeel::setFontRole(title, appearance::FontRole::heading);
         addAndMakeVisible(title);
 
+        if (description.takesSidechain)
+        {
+            sidechain.onClick = [this] { showSidechainMenu(); };
+            sidechain.setWantsKeyboardFocus(false);
+            addAndMakeVisible(sidechain);
+        }
+
         int width = 520;
         if (type == engine::fx::Sampler::typeId)
         {
@@ -117,6 +124,12 @@ public:
         if (auto* window = findParentComponentOfClass<juce::DocumentWindow>(); window != nullptr && window->getName() != name)
             window->setName(name);
         bypass.setToggleState(model->isBypassed(), juce::dontSendNotification);
+        if (description.takesSidechain)
+        {
+            const int key = session.getProject().indexOfTrack(model->getSidechain());
+            sidechain.setButtonText("Sidechain: " + (key >= 0 ? session.getProject().getTrack(key).getName()
+                                                              : juce::String("none")));
+        }
 
         const auto instance = session.getEffectInstance(effectId);
         const bool failed = instance != nullptr && instance->hasFailed();
@@ -158,6 +171,11 @@ public:
         warning.setBounds(header);
         area.removeFromTop(6);
 
+        if (description.takesSidechain)
+        {
+            sidechain.setBounds(area.removeFromTop(24).removeFromLeft(260));
+            area.removeFromTop(6);
+        }
         if (equaliser != nullptr)
         {
             equaliser->setBounds(area.removeFromTop(240));
@@ -192,6 +210,8 @@ private:
             height += 246;
         if (dynamics != nullptr)
             height += 176;
+        if (description.takesSidechain)
+            height += 30;
         if (controls != nullptr)
             height += controls->getPreferredHeight();
         if (sections != nullptr)
@@ -201,6 +221,34 @@ private:
         if (drums != nullptr)
             height += drums->getPreferredHeight();
         return height;
+    }
+
+    void showSidechainMenu()
+    {
+        const auto effect = session.getEffect(effectId);
+        if (!effect)
+            return;
+        const auto current = effect->getSidechain();
+        const auto& project = session.getProject();
+
+        juce::PopupMenu menu;
+        menu.addItem(1, "None", true, current == 0);
+        menu.addSeparator();
+        std::vector<model::ObjectId> tracks;
+        for (int t = 0; t < project.getNumTracks(); ++t)
+        {
+            const auto track = project.getTrack(t);
+            tracks.push_back(track.getId());
+            menu.addItem(t + 2, track.getName(), session.canSidechain(effectId, track.getId()),
+                         current == track.getId());
+        }
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sidechain),
+                           [this, tracks](int choice) {
+                               if (choice == 1)
+                                   session.setSidechain(effectId, 0);
+                               else if (choice > 1 && static_cast<std::size_t>(choice - 2) < tracks.size())
+                                   session.setSidechain(effectId, tracks[static_cast<std::size_t>(choice - 2)]);
+                           });
     }
 
     // The equaliser shows the controls of one band (and the output) at a time.
@@ -227,6 +275,7 @@ private:
     juce::TextButton bypass{"Bypass"};
     juce::TextButton reactivate{"Reactivate"};
     juce::Label warning;
+    juce::TextButton sidechain;
     std::unique_ptr<EqualiserView> equaliser;
     std::unique_ptr<CompressorView> dynamics;
     std::unique_ptr<GenericEffectEditor> controls;

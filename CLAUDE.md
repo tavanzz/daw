@@ -2709,7 +2709,7 @@ groups, a bus as a sidechain source.
 - [x] 3. Audibility (one rule for mute and solo) and stems
 - [x] 4. Sidechain in the engine for the compressor, latency aligned
 - [x] 5. Session and co-op: editing, cycles, removal, recording, presets
-- [ ] 6. Desktop UI: group strips, output and sidechain menus
+- [x] 6. Desktop UI: group strips, output and sidechain menus
 - [ ] 7. Sidechain for plugins
 - [ ] 8. UI tests in every theme, documents, listening tests, version 0.13.0
 

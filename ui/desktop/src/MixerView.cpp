@@ -45,8 +45,8 @@ double gainToFaderDb(double gain) noexcept
                        : juce::jlimit(faderFloorDb, faderTopDb, 20.0 * std::log10(gain));
 }
 
-// One mixer strip: a track's, a bus's (no solo, no input) or the master's (no pan,
-// mute or solo). Every strip has its insert effects; a track's also its sends.
+// One mixer strip: a track's, a bus's (no input; solo only for a group) or the
+// master's (no pan, mute or solo). Every strip has its insert effects; a track's also its sends.
 class MixerView::Strip final : public juce::Component
 {
 public:
@@ -145,13 +145,27 @@ public:
                 session.setBusMuted(owner.id, !mute.getToggleState());
         };
 
-        if (!isTrack)
+        const bool isGroup = isBus && busIsGroup();
+        if (!isTrack && !isGroup)
             return;
 
         ThemedLookAndFeel::setColourRole(solo, appearance::ColourRole::solo);
         solo.setWantsKeyboardFocus(false);
         addAndMakeVisible(solo);
-        solo.onClick = [this] { session.setTrackSoloed(owner.id, !solo.getToggleState()); };
+        solo.onClick = [this] {
+            if (owner.kind == controller::ChainOwner::Kind::track)
+                session.setTrackSoloed(owner.id, !solo.getToggleState());
+            else
+                session.setBusSoloed(owner.id, !solo.getToggleState());
+        };
+
+        if (isGroup)
+            return;
+
+        output.setWantsKeyboardFocus(false);
+        output.setTooltip("Where the track goes: the master or a group");
+        output.onClick = [this] { showOutputMenu(); };
+        addAndMakeVisible(output);
 
         sends = std::make_unique<SendSlots>(session, owner.id);
         addAndMakeVisible(*sends);
@@ -161,6 +175,9 @@ public:
     }
 
     [[nodiscard]] const controller::ChainOwner& getOwner() const noexcept { return owner; }
+
+    /** A track's: the name of the group it goes into, or the master. */
+    void showOutput(const juce::String& outputName) { output.setButtonText(outputName); }
 
     /** Shows a track's recording settings. */
     void showRecording(const model::Track& track)
@@ -216,7 +233,7 @@ public:
             return;
 
         juce::PopupMenu menu;
-        menu.addItem(1, "Delete Bus");
+        menu.addItem(1, busIsGroup() ? "Delete Group" : "Delete Bus");
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&name), [this](int choice) {
             if (choice == 1)
                 session.removeBus(owner.id);
@@ -243,10 +260,12 @@ public:
         {
             sends->setBounds(area.removeFromTop(SendSlots::rowHeight * 3));
             area.removeFromTop(4);
+            output.setBounds(area.removeFromTop(20).reduced(1, 0));
+            area.removeFromTop(4);
         }
         else
         {
-            area.removeFromTop(SendSlots::rowHeight * 3 + 4);
+            area.removeFromTop(SendSlots::rowHeight * 3 + 28);
         }
 
         if (owner.kind != controller::ChainOwner::Kind::master)
@@ -255,11 +274,9 @@ public:
             auto buttons = area.removeFromTop(24);
             const int third = buttons.getWidth() / 3;
             mute.setBounds(buttons.removeFromLeft(third).reduced(2, 0));
-            if (owner.kind == controller::ChainOwner::Kind::track)
-            {
-                solo.setBounds(buttons.removeFromLeft(third).reduced(2, 0));
+            solo.setBounds(buttons.removeFromLeft(third).reduced(2, 0));
+            if (recording != nullptr)
                 recording->arm.setBounds(buttons.reduced(2, 0));
-            }
             area.removeFromTop(6);
         }
 
@@ -308,8 +325,53 @@ public:
     }
 
 private:
+    [[nodiscard]] bool busIsGroup() const
+    {
+        const auto& project = session.getProject();
+        const int index = project.indexOfBus(owner.id);
+        return index >= 0 && project.getBus(index).isGroup();
+    }
+
+    void showOutputMenu()
+    {
+        const auto& project = session.getProject();
+        const int index = project.indexOfTrack(owner.id);
+        if (index < 0)
+            return;
+        const auto current = project.getTrack(index).getOutput();
+
+        juce::PopupMenu menu;
+        menu.addItem(1, "Master", true, current == 0);
+        std::vector<model::ObjectId> groups;
+        for (int b = 0; b < project.getNumBuses(); ++b)
+            if (const auto bus = project.getBus(b); bus.isGroup())
+            {
+                groups.push_back(bus.getId());
+                menu.addItem(static_cast<int>(groups.size()) + 1, bus.getName(), true,
+                             current == bus.getId());
+            }
+        menu.addSeparator();
+        menu.addItem(10000, "New Group");
+
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&output),
+                           [this, groups](int choice) {
+                               if (choice == 1)
+                                   session.setTrackOutput(owner.id, 0);
+                               else if (choice == 10000)
+                               {
+                                   // One undo step: the group and the track going into it.
+                                   session.beginGesture("New Group");
+                                   session.setTrackOutput(owner.id, session.addGroup());
+                                   session.endGesture();
+                               }
+                               else if (choice > 1 && static_cast<std::size_t>(choice - 2) < groups.size())
+                                   session.setTrackOutput(owner.id, groups[static_cast<std::size_t>(choice - 2)]);
+                           });
+    }
+
     controller::Session& session;
     const controller::ChainOwner owner;
+    juce::TextButton output;
     juce::Label name;
     EffectSlots inserts;
     std::unique_ptr<SendSlots> sends;
@@ -369,12 +431,15 @@ void MixerView::rebuildStrips(bool projectChanged)
         strip.show(track.getName(), track.getVolume(), track.getPan(), track.isMuted(),
                    track.isSoloed(), projectChanged);
         strip.showRecording(track);
+        const int group = project.indexOfBus(track.getOutput());
+        strip.showOutput(group >= 0 ? project.getBus(group).getName() : juce::String("Master"));
     }
     for (int i = 0; i < project.getNumBuses(); ++i)
     {
         const auto bus = project.getBus(i);
         strips[static_cast<std::size_t>(project.getNumTracks() + i)]->show(
-            bus.getName(), bus.getVolume(), bus.getPan(), bus.isMuted(), false, projectChanged);
+            bus.getName(), bus.getVolume(), bus.getPan(), bus.isMuted(), bus.isSoloed(),
+            projectChanged);
     }
 
     masterStrip->show("Master", project.getMasterVolume(), 0.0, false, false, projectChanged);
