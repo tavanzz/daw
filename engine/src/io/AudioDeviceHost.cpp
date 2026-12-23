@@ -181,6 +181,17 @@ int AudioDeviceHost::findMidiInput(const juce::String& name)
 
 void AudioDeviceHost::receiveMidi(int deviceIndex, const juce::MidiMessage& message) noexcept
 {
+    if (message.isController())
+    {
+        const ControlChange change{static_cast<std::uint8_t>(message.getChannel() - 1),
+                                   static_cast<std::uint8_t>(message.getControllerNumber()),
+                                   static_cast<std::uint8_t>(message.getControllerValue())};
+        juce::ignoreUnused(controlChanges.push(change)); // full: lost
+        const auto bit = static_cast<std::size_t>(change.channel) * 128u + change.number;
+        if ((assignedControllers[bit / 64].load(std::memory_order_relaxed) >> (bit % 64) & 1u) != 0)
+            return;
+    }
+
     const int size = message.getRawDataSize();
     if (size < 1 || size > 3)
         return;
@@ -209,6 +220,17 @@ int AudioDeviceHost::getMidiDeviceIndex(const juce::String& identifier)
     midiDeviceHashes[static_cast<std::size_t>(count)].store(hash, std::memory_order_relaxed);
     numMidiDevices.store(count + 1, std::memory_order_release);
     return count;
+}
+
+void AudioDeviceHost::setAssignedControllers(const ControllerSet& controllers) noexcept
+{
+    for (std::size_t word = 0; word < assignedControllers.size(); ++word)
+    {
+        std::uint64_t bits = 0;
+        for (std::size_t i = 0; i < 64; ++i)
+            bits |= static_cast<std::uint64_t>(controllers.test(word * 64 + i)) << i;
+        assignedControllers[word].store(bits, std::memory_order_relaxed);
+    }
 }
 
 void AudioDeviceHost::handleIncomingMidiMessage(juce::MidiInput* source,

@@ -347,7 +347,12 @@ void PluginEffect::sendAutomation(const fx::ProcessBlock& block, int sample) noe
     {
         const float* values = block.parameters.getChanging(i);
         if (values == nullptr)
+        {
+            // Without a curve the plugin keeps what it has, which may no longer be what was
+            // sent last (a hand wrote it meanwhile): send again when one comes back.
+            lastSent[static_cast<std::size_t>(i)] = std::numeric_limits<float>::quiet_NaN();
             continue;
+        }
         const float value = clampNormalised(values[sample]);
         auto& last = lastSent[static_cast<std::size_t>(i)];
         if (juce::exactlyEqual(value, last))

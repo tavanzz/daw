@@ -1,16 +1,30 @@
 #pragma once
 
 #include "daw/engine/Engine.h"
+#include "daw/engine/rt/SpscQueue.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
 #include <array>
 #include <atomic>
+#include <bitset>
+#include <cstdint>
 #include <functional>
 #include <optional>
 
 namespace daw::engine::io
 {
+
+/** A MIDI controller message, for what is assigned to the knobs and buttons. */
+struct ControlChange
+{
+    std::uint8_t channel = 0; ///< 0..15
+    std::uint8_t number = 0;  ///< 0..127
+    std::uint8_t value = 0;   ///< 0..127
+};
+
+/** One bit per channel and controller number: channel * 128 + number. */
+using ControllerSet = std::bitset<16 * 128>;
 
 /**
     Connects an Engine to the computer's audio interface through JUCE's
@@ -61,6 +75,17 @@ public:
         time stamp (seconds on the host clock, as JUCE stamps incoming MIDI).
         Public so that tests can play a keyboard without one. */
     void receiveMidi(int deviceIndex, const juce::MidiMessage& message) noexcept;
+
+    /** The controller messages received, in order (message thread). Those that come
+        faster than they are taken are lost. */
+    [[nodiscard]] std::optional<ControlChange> takeControlChange() noexcept
+    {
+        return controlChanges.pop();
+    }
+
+    /** These controllers are assigned to something: they no longer reach the tracks.
+        Message thread. */
+    void setAssignedControllers(const ControllerSet& controllers) noexcept;
 
     /** The index the engine knows a MIDI input device by, given once per identifier
         and kept while the app runs (the last index for any beyond
@@ -119,6 +144,9 @@ private:
     std::array<const float*, AudioInputs::maxChannels> inputPointers{};
 
     Clock clock = &midi::hostSeconds;
+
+    rt::SpscQueue<ControlChange, 512> controlChanges; // from the MIDI threads (one at a time)
+    std::array<std::atomic<std::uint64_t>, 32> assignedControllers{};
 
     // The identifiers' hashes by device index: written on the message thread, read
     // by the MIDI threads.

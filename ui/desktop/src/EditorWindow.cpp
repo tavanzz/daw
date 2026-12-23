@@ -23,6 +23,13 @@ juce::String chainOwnerName(const controller::Session& session, const controller
     return "Master";
 }
 
+void EditorWindow::activeWindowStatusChanged()
+{
+    juce::DocumentWindow::activeWindowStatusChanged();
+    if (isActiveWindow() && onActivated)
+        onActivated();
+}
+
 void EditorWindow::closeButtonPressed()
 {
     if (onClose)

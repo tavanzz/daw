@@ -25,6 +25,9 @@ public:
     virtual void refresh(double elapsedSeconds) = 0;
 
     std::function<void()> onClose;
+    /** The user brought the window to the front. */
+    std::function<void()> onActivated;
+    void activeWindowStatusChanged() override;
     void closeButtonPressed() override;
 
     /** Co-op: says in the title who else is editing what this effect belongs to (an

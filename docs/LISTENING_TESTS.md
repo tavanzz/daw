@@ -467,3 +467,20 @@ Use three tracks with sound: a kick or other short, regular hits, and two sustai
 
 Anything else (a level change from just grouping, a late or early duck, a click) is a bug:
 note the check number and what you did.
+
+## Phase 14 checks (automation recording and MIDI learn)
+
+Use a track with a long sustained sound and a compressor or equaliser on it. Checks 182 to
+186 need a MIDI controller with at least one knob and one button (without one, skip them).
+
+| # | Do | You should hear / see |
+|---|----|------------------------|
+| 178 | Click Write until it says Touch, play, drag the track's fader down and up, let go, keep playing. Stop and play again. | You hear your moves as you make them; on letting go the level goes back. The second time the same moves play back by themselves, without clicks. A shows the curve. |
+| 179 | Set Latch, play, move the pan once, let go and wait; stop. | The pan stays where you left it until the stop, and the lane shows it flat up to there. |
+| 180 | With a loop on and Latch, move an effect knob during one lap; Cmd+Z. | The wrap does not smear the curve; each lap you touched is one undo step. |
+| 181 | With Write off, try to drag the automated fader; then set Touch while stopped and try again; then play. | It can be moved only with Write on and the song playing. |
+| 182 | Transport > MIDI Assignments, switch Learn on, move the fader of track 1, then turn a knob. Switch Learn off. | The list shows the knob with "Track 1 volume". The knob takes hold only once it passes the fader's position: no jump. |
+| 183 | Learn the Play and Stop buttons of the panel to two pads or buttons. | They start and stop the song. |
+| 184 | With a MIDI track armed, turn the assigned knob while playing notes. | The notes are heard, and the knob does not reach the instrument. |
+| 185 | Set Touch, play, turn the assigned knob. | The move is written like a fader drag. |
+| 186 | Quit, reopen. | The assignments are still there and work. |

@@ -143,6 +143,10 @@ public:
     [[nodiscard]] CoopPreferences getCoopPreferences() const;
     void setCoopPreferences(const CoopPreferences& preferences);
 
+    /** The MIDI controller assignments (JSON, as the controller writes them). */
+    [[nodiscard]] juce::var getMidiAssignments() const;
+    void setMidiAssignments(const juce::var& json);
+
 private:
     void migrate();
     void setFirstLaunchFlag(const char* name);

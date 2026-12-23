@@ -286,6 +286,7 @@ void EffectEditors::open(model::ObjectId effectId)
     {
         if (window->getEffectId() == effectId)
         {
+            session.setFocusedEffect(effectId);
             window->toFront(true);
             return;
         }
@@ -294,6 +295,7 @@ void EffectEditors::open(model::ObjectId effectId)
     const auto effect = session.getEffect(effectId);
     if (!effect)
         return;
+    session.setFocusedEffect(effectId);
 
     std::unique_ptr<EditorWindow> window;
     if (effect->getType() == model::pluginEffectType)
@@ -308,6 +310,7 @@ void EffectEditors::open(model::ObjectId effectId)
                           windows.end());
         });
     };
+    window->onActivated = [this, effectId] { session.setFocusedEffect(effectId); };
     windows.push_back(std::move(window));
 }
 

@@ -1,5 +1,7 @@
 #include "daw/controller/Session.h"
 
+#include "daw/engine/dsp/FaderLaw.h"
+
 #include "daw/controller/TakeLayout.h"
 
 #include "daw/engine/io/AudioFileLoader.h"
@@ -69,6 +71,7 @@ Session::~Session()
 void Session::update()
 {
     sendPreviewOffs();
+    updateWriting();
 
     if (collaboration != nullptr)
     {
@@ -250,6 +253,7 @@ void Session::offerJournalRecordings()
 
 void Session::leaveProject()
 {
+    passes.clear();
     // Leaving on purpose (the UI asked about unsaved changes first): its unsaved
     // recordings are not to be offered again.
     if (projectFile != juce::File())
@@ -323,6 +327,7 @@ void Session::discardRecoverableRecordings()
 juce::Result Session::saveProject(const juce::File& file)
 {
     const auto target = model::withProjectFileExtension(file);
+    finishWriting();
     storePluginStates();
 
     // Saved somewhere else, the project takes its recordings along.
@@ -496,13 +501,31 @@ void Session::endGesture()
     inGesture = false;
     if (collaboration != nullptr)
         collaboration->endGesture();
+
+    // Touch: a drag let go ends its passes.
+    std::vector<Pass> done;
+    for (auto it = passes.begin(); it != passes.end();)
+    {
+        if (it->dragged && automationWrite == AutomationWrite::touch)
+        {
+            done.push_back(std::move(*it));
+            it = passes.erase(it);
+        }
+        else
+        {
+            it->dragged = false;
+            ++it;
+        }
+    }
+    for (const auto& pass : done)
+        writePass(pass);
 }
 
 bool Session::startEdit(const juce::String& name, const std::vector<model::EditScope>& scopes)
 {
     if (collaboration == nullptr)
     {
-        if (!inGesture)
+        if (!inGesture && !continuingStep)
             undoManager.beginNewTransaction(name);
         return true;
     }
@@ -513,7 +536,7 @@ bool Session::startEdit(const juce::String& name, const std::vector<model::EditS
         editProblem = why;
         return false;
     }
-    collaboration->beginTransaction(name, true, inGesture);
+    collaboration->beginTransaction(name, true, inGesture || continuingStep);
     return true;
 }
 
@@ -850,6 +873,9 @@ void Session::setTrackVolume(model::ObjectId trackId, double gain)
 {
     if (auto track = findTrack(trackId))
     {
+        if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::volume(),
+                         engine::dsp::faderPosition(gain), inGesture))
+            return;
         if (!startEdit("Volume", {model::EditScope::track(trackId)}))
             return;
         track->setVolume(gain, &undoManager);
@@ -860,6 +886,8 @@ void Session::setTrackPan(model::ObjectId trackId, double pan)
 {
     if (auto track = findTrack(trackId))
     {
+        if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::pan(), (pan + 1.0) / 2.0, inGesture))
+            return;
         if (!startEdit("Pan", {model::EditScope::track(trackId)}))
             return;
         track->setPan(pan, &undoManager);
@@ -908,6 +936,9 @@ void Session::setTrackMonitoring(model::ObjectId trackId, model::MonitoringMode 
 
 void Session::setMasterVolume(double gain)
 {
+    if (writeControl(ChainOwner::master(), model::AutomationTarget::volume(),
+                     engine::dsp::faderPosition(gain), inGesture))
+        return;
     if (!startEdit("Master Volume", {model::EditScope::master()}))
         return;
     project.setMasterVolume(gain, &undoManager);
@@ -1590,6 +1621,7 @@ juce::String Session::getRedoDescription() const
 
 bool Session::undo()
 {
+    finishWriting();
     if (collaboration != nullptr)
         return collaboration->undo();
     inGesture = false;
@@ -1598,6 +1630,7 @@ bool Session::undo()
 
 bool Session::redo()
 {
+    finishWriting();
     if (collaboration != nullptr)
         return collaboration->redo();
     inGesture = false;
@@ -1613,6 +1646,7 @@ void Session::play()
 
 void Session::pause()
 {
+    finishWriting();
     if (recording.isActive())
         recording.stop();
     else
@@ -1621,6 +1655,7 @@ void Session::pause()
 
 void Session::stop()
 {
+    finishWriting();
     if (recording.isActive())
         recording.stop();
     else
@@ -1823,6 +1858,15 @@ std::optional<LatencyMeasurement::Result> Session::takeLatencyResult()
 
 void Session::addRecording(const RecordingOutcome& outcome)
 {
+    // Nothing to keep: stopped during the count-in or before the punch in, or the track was
+    // deleted meanwhile.
+    const auto keepsNothing = [this, &outcome](const auto& take)
+    {
+        const auto start = std::max({outcome.keepStart, take.firstPosition, juce::int64{0}});
+        const auto end = std::min(outcome.keepEnd, take.firstPosition + take.length);
+        return end <= start || !findTrack(take.trackId);
+    };
+
     if (collaboration != nullptr && !importingReadyFiles)
     {
         // The takes are hashed (and sent) before the clips refer to them.
@@ -1830,8 +1874,13 @@ void Session::addRecording(const RecordingOutcome& outcome)
         if (outcome.problem.isNotEmpty())
             recordingProblem = outcome.problem;
         for (const auto& take : outcome.takes)
-            if (take.file.existsAsFile())
+        {
+            // A file that is about to go is never offered to the others.
+            if (keepsNothing(take))
+                take.file.deleteFile();
+            else if (take.file.existsAsFile())
                 collaboration->addOwnFile(take.file);
+        }
         waitingRecording = outcome;
         return;
     }
@@ -1849,9 +1898,8 @@ void Session::addRecording(const RecordingOutcome& outcome)
         const auto end = std::min(outcome.keepEnd, take.firstPosition + take.length);
         auto track = findTrack(take.trackId);
 
-        // Nothing to keep (stopped during the count-in, before the punch in, or the
-        // track was deleted meanwhile): the file goes too.
-        if (end <= start || !track)
+        // The file of a take with nothing to keep goes too.
+        if (keepsNothing(take))
         {
             take.file.deleteFile();
             continue;
@@ -1924,6 +1972,7 @@ void Session::seek(model::Ticks position)
     const auto target = model::ticksToSamples(std::max(model::Ticks{0}, position), engineRate());
     seekCue.store(target); // the read-ahead starts loading there at once
     engine.seek(target);
+    startAgain(std::max(model::Ticks{0}, position));
 }
 
 void Session::playAt(model::Ticks position, juce::int64 streamIndex)
@@ -2011,7 +2060,14 @@ void Session::rebuildArrangement()
     };
 
     auto arrangement = buildArrangement(project, sources.getSampleRate(), lookup, meterFor,
-                                        effectsFor, midiDevices, samplesFor);
+                                        effectsFor, midiDevices, samplesFor,
+                                        [this](const ChainOwner& owner, const model::AutomationTarget& target)
+                                            -> std::optional<double> {
+                                            for (const auto& pass : passes)
+                                                if (pass.owner == owner && pass.target == target)
+                                                    return pass.samples.back().value;
+                                            return std::nullopt;
+                                        });
     effectInstances.forgetUnused();
     freshEffects = false;
 
@@ -2197,6 +2253,27 @@ void Session::setEffectParameter(model::ObjectId effectId, const juce::String& p
 {
     if (auto effect = getEffect(effectId))
     {
+        const auto location = findEffect(effectId);
+        const auto instance = getEffectInstance(effectId);
+        if (location && instance != nullptr)
+        {
+            const auto& description = instance->getDescription();
+            const int index = description.indexOf(parameterId);
+            if (index >= 0 && description.parameters[static_cast<std::size_t>(index)].automatable)
+            {
+                const float normalised = description.parameters[static_cast<std::size_t>(index)]
+                                             .toNormalised(static_cast<float>(value));
+                if (writeControl(location->owner,
+                                 model::AutomationTarget::effectParameter(effectId, parameterId), normalised,
+                                 inGesture))
+                {
+                    // A plugin takes its values from here; built-in effects from the arrangement.
+                    if (auto* plugin = findPlugin(effectId))
+                        plugin->setParameter(index, normalised);
+                    return;
+                }
+            }
+        }
         if (!startEdit("Change " + parameterId, scopesOfEffect(effectId)))
             return;
         // A plugin hears of it from the model (pushToPlugin()), as it does of undo.
@@ -2506,6 +2583,9 @@ void Session::setBusVolume(model::ObjectId busId, double gain)
 {
     if (auto bus = findBus(busId))
     {
+        if (writeControl(ChainOwner::bus(busId), model::AutomationTarget::volume(),
+                         engine::dsp::faderPosition(gain), inGesture))
+            return;
         if (!startEdit("Bus Volume", {model::EditScope::bus(busId)}))
             return;
         bus->setVolume(gain, &undoManager);
@@ -2516,6 +2596,8 @@ void Session::setBusPan(model::ObjectId busId, double pan)
 {
     if (auto bus = findBus(busId))
     {
+        if (writeControl(ChainOwner::bus(busId), model::AutomationTarget::pan(), (pan + 1.0) / 2.0, inGesture))
+            return;
         if (!startEdit("Bus Pan", {model::EditScope::bus(busId)}))
             return;
         bus->setPan(pan, &undoManager);
@@ -2568,6 +2650,9 @@ void Session::setSendLevel(model::ObjectId trackId, model::ObjectId sendId, doub
     if (auto track = findTrack(trackId))
         if (const int index = track->indexOfSend(sendId); index >= 0)
         {
+            if (writeControl(ChainOwner::track(trackId), model::AutomationTarget::sendLevel(sendId),
+                             engine::dsp::faderPosition(gain), inGesture))
+                return;
             if (!startEdit("Send Level", {model::EditScope::track(trackId)}))
                 return;
             track->getSend(index).setLevel(gain, &undoManager);
@@ -2653,11 +2738,293 @@ void Session::clearAutomation(const ChainOwner& owner, const model::AutomationTa
 std::optional<double> Session::getAutomatedValue(const ChainOwner& owner,
                                                  const model::AutomationTarget& target) const
 {
+    for (const auto& pass : passes)
+        if (pass.owner == owner && pass.target == target)
+            return pass.samples.back().value;
+
     const auto automation = getAutomation(owner);
     const int lane = automation.indexOfLane(target);
     if (automation.getMode() != model::AutomationMode::read || lane < 0)
         return std::nullopt;
     return automationValueAt(automation.getLane(lane), getPlayhead());
+}
+
+void Session::setAutomationWrite(AutomationWrite write)
+{
+    if (write == automationWrite)
+        return;
+    finishWriting();
+    automationWrite = write;
+    ++revision;
+}
+
+bool Session::isWritingPossible() const
+{
+    return automationWrite != AutomationWrite::off
+           && engine.getTransportState() == engine::TransportState::playing;
+}
+
+bool Session::isWriting(const ChainOwner& owner, const model::AutomationTarget& target) const
+{
+    return std::any_of(passes.begin(), passes.end(), [&](const Pass& pass) {
+        return pass.owner == owner && pass.target == target;
+    });
+}
+
+bool Session::canMoveControl(const ChainOwner& owner, const model::AutomationTarget& target) const
+{
+    return isWritingPossible() || !getAutomatedValue(owner, target).has_value();
+}
+
+bool Session::writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value,
+                           bool held)
+{
+    if (!fromHardware)
+        movedControl = MovedControl{owner, target};
+    if (!isWritingPossible())
+        return false;
+    updateWriting();
+
+    auto found = std::find_if(passes.begin(), passes.end(), [&](const Pass& pass) {
+        return pass.owner == owner && pass.target == target;
+    });
+    const auto position = getPlayhead();
+    value = std::clamp(value, 0.0, 1.0);
+    if (found == passes.end())
+    {
+        juce::String why;
+        if (collaboration != nullptr && !collaboration->mayEdit({scopeOf(owner)}, why))
+        {
+            editProblem = why;
+            return true; // refused, and not an edit of the value either
+        }
+        passes.push_back({owner, target, {}, position, position, false});
+        found = std::prev(passes.end());
+    }
+
+    if (!found->samples.empty() && found->samples.back().position >= position)
+        found->samples.back().value = value;
+    else
+        found->samples.push_back({position, value});
+    found->lastChange = position;
+    found->lastSeen = position;
+    found->dragged = found->dragged || held;
+
+    arrangementOutOfDate = true;
+    ++revision;
+    return true;
+}
+
+void Session::releaseControl(const ChainOwner& owner, const model::AutomationTarget& target)
+{
+    const auto found = std::find_if(passes.begin(), passes.end(), [&](const Pass& pass) {
+        return pass.owner == owner && pass.target == target;
+    });
+    if (found == passes.end())
+        return;
+    found->dragged = false;
+    if (automationWrite != AutomationWrite::touch)
+        return;
+    const auto pass = std::move(*found);
+    passes.erase(found);
+    writePass(pass);
+}
+
+void Session::updateWriting()
+{
+    if (passes.empty())
+        return;
+    if (!isWritingPossible())
+    {
+        finishWriting();
+        return;
+    }
+
+    const auto position = getPlayhead();
+    for (const auto& pass : passes)
+        if (position < pass.lastSeen || position - pass.lastSeen > model::ticksPerSecond)
+        {
+            startAgain(position); // the loop went round, or the playhead jumped
+            return;
+        }
+
+    std::vector<Pass> done;
+    for (auto it = passes.begin(); it != passes.end();)
+    {
+        it->lastSeen = position;
+        // Touch: a move outside a drag is let go after half a second of song.
+        if (automationWrite == AutomationWrite::touch && !it->dragged
+            && position - it->lastChange >= model::ticksPerSecond / 2)
+        {
+            done.push_back(std::move(*it));
+            it = passes.erase(it);
+        }
+        else
+            ++it;
+    }
+    for (const auto& pass : done)
+        writePass(pass);
+}
+
+void Session::startAgain(model::Ticks position)
+{
+    auto ended = std::move(passes);
+    passes.clear();
+    for (const auto& pass : ended)
+    {
+        writePass(pass);
+        // What is still held goes on from the new position.
+        if (automationWrite == AutomationWrite::latch || pass.dragged)
+            passes.push_back({pass.owner, pass.target, {{position, pass.samples.back().value}},
+                              position, position, pass.dragged});
+    }
+}
+
+void Session::finishWriting()
+{
+    const auto ended = std::move(passes);
+    passes.clear();
+    for (const auto& pass : ended)
+        writePass(pass);
+}
+
+std::optional<double> Session::ownValue(const ChainOwner& owner,
+                                        const model::AutomationTarget& target) const
+{
+    const auto volumeAndPan = [&target](double volume, double pan) -> std::optional<double> {
+        if (target.kind == model::AutomationTarget::Kind::volume)
+            return engine::dsp::faderPosition(volume);
+        return (pan + 1.0) / 2.0;
+    };
+
+    if (target.kind == model::AutomationTarget::Kind::effectParameter)
+    {
+        const auto effect = getEffect(target.object);
+        const auto instance = getEffectInstance(target.object);
+        if (!effect || instance == nullptr)
+            return std::nullopt;
+        const auto& description = instance->getDescription();
+        const int index = description.indexOf(target.parameter);
+        if (index < 0)
+            return std::nullopt;
+        const auto& info = description.parameters[static_cast<std::size_t>(index)];
+        return info.toNormalised(static_cast<float>(
+            effect->getParameter(target.parameter).value_or(static_cast<double>(info.defaultValue))));
+    }
+
+    if (owner.kind == ChainOwner::Kind::master)
+        return volumeAndPan(project.getMasterVolume(), 0.0);
+    if (owner.kind == ChainOwner::Kind::bus)
+    {
+        const int bus = project.indexOfBus(owner.id);
+        if (bus < 0)
+            return std::nullopt;
+        return volumeAndPan(project.getBus(bus).getVolume(), project.getBus(bus).getPan());
+    }
+
+    const auto track = findTrack(owner.id);
+    if (!track)
+        return std::nullopt;
+    if (target.kind == model::AutomationTarget::Kind::sendLevel)
+    {
+        const int send = track->indexOfSend(target.object);
+        if (send < 0)
+            return std::nullopt;
+        return engine::dsp::faderPosition(track->getSend(send).getLevel());
+    }
+    return volumeAndPan(track->getVolume(), track->getPan());
+}
+
+void Session::writePass(const Pass& pass)
+{
+    arrangementOutOfDate = true;
+    ++revision;
+
+    // Its owner or target may have gone meanwhile.
+    const auto fallback = ownValue(pass.owner, pass.target);
+    if (!fallback || pass.samples.empty())
+        return;
+
+    if (getAutomation(pass.owner).getMode() != model::AutomationMode::read)
+        setAutomationMode(pass.owner, model::AutomationMode::read);
+    if (!startEdit("Write Automation", {scopeOf(pass.owner)}))
+        return;
+
+    auto lane = getAutomation(pass.owner).getOrAddLane(pass.target, &undoManager);
+    const auto points = writtenPass(lane, pass.samples, pass.lastSeen, *fallback);
+    for (int i = lane.getNumPoints(); --i >= 0;)
+        lane.removePoint(i, &undoManager);
+    for (const auto& point : points)
+        lane.addPoint(point, &undoManager);
+}
+
+std::optional<double> Session::getControlValue(const ChainOwner& owner,
+                                               const model::AutomationTarget& target) const
+{
+    if (const auto automated = getAutomatedValue(owner, target))
+        return automated;
+    return ownValue(owner, target);
+}
+
+bool Session::setControl(const ChainOwner& owner, const model::AutomationTarget& target,
+                         double normalised)
+{
+    if (!ownValue(owner, target) || !canMoveControl(owner, target))
+        return false;
+    const auto before = getControlValue(owner, target).value_or(0.0);
+    normalised = std::clamp(normalised, 0.0, 1.0);
+
+    const auto now = juce::Time::getMillisecondCounter();
+    continuingStep = hardwareControl && hardwareControl->owner == owner && hardwareControl->target == target
+                     && now - hardwareTime < 500
+                     && (collaboration != nullptr || undoManager.getUndoDescription() == hardwareUndoName);
+    const juce::ScopedValueSetter<bool> knob(fromHardware, true);
+
+    const auto gain = static_cast<double>(engine::dsp::faderGain(static_cast<float>(normalised)));
+    switch (target.kind)
+    {
+    case model::AutomationTarget::Kind::volume:
+        if (owner.kind == ChainOwner::Kind::track)
+            setTrackVolume(owner.id, gain);
+        else if (owner.kind == ChainOwner::Kind::bus)
+            setBusVolume(owner.id, gain);
+        else
+            setMasterVolume(gain);
+        break;
+    case model::AutomationTarget::Kind::pan:
+        if (owner.kind == ChainOwner::Kind::track)
+            setTrackPan(owner.id, 2.0 * normalised - 1.0);
+        else
+            setBusPan(owner.id, 2.0 * normalised - 1.0);
+        break;
+    case model::AutomationTarget::Kind::sendLevel:
+        setSendLevel(owner.id, target.object, gain);
+        break;
+    case model::AutomationTarget::Kind::effectParameter:
+        if (const auto instance = getEffectInstance(target.object))
+        {
+            const auto& description = instance->getDescription();
+            if (const int index = description.indexOf(target.parameter); index >= 0)
+                setEffectParameter(target.object, target.parameter,
+                                   description.parameters[static_cast<std::size_t>(index)].fromNormalised(
+                                       static_cast<float>(normalised)));
+        }
+        break;
+    }
+
+    continuingStep = false;
+    hardwareControl = MovedControl{owner, target};
+    hardwareTime = now;
+    hardwareUndoName = undoManager.getUndoDescription();
+
+    // Refused (someone else's lock) if it neither moved nor was there already.
+    const auto after = getControlValue(owner, target).value_or(before);
+    return std::abs(after - before) > 1e-6 || std::abs(after - normalised) < 1e-3;
+}
+
+std::optional<Session::MovedControl> Session::takeMovedControl()
+{
+    return std::exchange(movedControl, std::nullopt);
 }
 
 std::optional<model::Track> Session::findTrack(model::ObjectId trackId) const
@@ -2862,6 +3229,19 @@ void Session::takePluginChanges()
             const auto& info = parameters[static_cast<std::size_t>(report.index)];
             if (!info.automatable)
                 continue; // a meter, or something read-only: not an edit
+
+            // While the song plays with writing on, the hand writes automation instead.
+            if (const auto location = findEffect(effectId))
+            {
+                const auto target = model::AutomationTarget::effectParameter(effectId, info.id);
+                const bool ended = report.gestureEnded && !report.inGesture;
+                if (writeControl(location->owner, target, report.value, report.inGesture))
+                {
+                    if (ended)
+                        releaseControl(location->owner, target);
+                    continue;
+                }
+            }
 
             // One undo step per gesture in the plugin's editor; changes without a
             // gesture are one step while they keep coming (half a second apart at

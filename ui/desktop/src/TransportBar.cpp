@@ -35,7 +35,7 @@ TransportBar::TransportBar(controller::Session& sessionToControl)
 
     for (auto* button : std::initializer_list<juce::Button*>{
              &playButton, &pauseButton, &stopButton, &loopButton, &snapButton, &recordButton,
-             &metronomeButton, &countInButton, &punchButton})
+             &metronomeButton, &countInButton, &punchButton, &writeButton})
     {
         // Space and Return are transport shortcuts; a focused button must not eat them.
         button->setWantsKeyboardFocus(false);
@@ -52,6 +52,17 @@ TransportBar::TransportBar(controller::Session& sessionToControl)
     ThemedLookAndFeel::setColourRole(recordButton, appearance::ColourRole::record);
 
     recordButton.setTooltip("Record the armed tracks from the playhead; again: stop (R)");
+    ThemedLookAndFeel::setColourRole(writeButton, appearance::ColourRole::automation);
+    writeButton.setTooltip("Write automation while playing: Touch until you let go, Latch until "
+                           "the stop; click to change");
+    writeButton.onClick = [this]
+    {
+        using controller::AutomationWrite;
+        const auto mode = session.getAutomationWrite();
+        session.setAutomationWrite(mode == AutomationWrite::off     ? AutomationWrite::touch
+                                   : mode == AutomationWrite::touch ? AutomationWrite::latch
+                                                                    : AutomationWrite::off);
+    };
     metronomeButton.setTooltip("Metronome while playing and recording (K); right-click for "
                                "its volume");
     countInButton.setTooltip("Count in before recording (Shift+K); right-click for 1 or 2 bars");
@@ -190,6 +201,11 @@ void TransportBar::refresh()
         countInButton.setToggleState(project.isCountInEnabled(), juce::dontSendNotification);
         countInButton.setButtonText(project.getCountInBars() == 1 ? "Count" : "Count 2");
         punchButton.setToggleState(project.isPunchEnabled(), juce::dontSendNotification);
+        const auto write = session.getAutomationWrite();
+        writeButton.setToggleState(write != controller::AutomationWrite::off, juce::dontSendNotification);
+        writeButton.setButtonText(write == controller::AutomationWrite::touch   ? "Touch"
+                                  : write == controller::AutomationWrite::latch ? "Latch"
+                                                                                : "Write");
 
         for (int i = 0; i < static_cast<int>(std::size(gridChoices)); ++i)
             if (gridChoices[i] == project.getGridDivision())
@@ -261,7 +277,8 @@ void TransportBar::resized()
     snapButton.setBounds(area.removeFromRight(52));
     area.removeFromRight(2 * gap);
     for (auto* button :
-         std::initializer_list<juce::Component*>{&punchButton, &countInButton, &metronomeButton})
+         std::initializer_list<juce::Component*>{&writeButton, &punchButton, &countInButton,
+                                                 &metronomeButton})
     {
         button->setBounds(area.removeFromRight(button == &countInButton ? 64 : 52));
         area.removeFromRight(gap);

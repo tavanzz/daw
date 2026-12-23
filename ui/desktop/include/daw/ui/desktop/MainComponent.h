@@ -12,6 +12,7 @@
 #include "daw/ui/desktop/HazardBand.h"
 #include "daw/ui/desktop/LevelMeter.h"
 #include "daw/ui/desktop/MixerView.h"
+#include "daw/ui/desktop/MidiAssignmentsPanel.h"
 #include "daw/ui/desktop/PanelWindow.h"
 #include "daw/ui/desktop/PianoRoll.h"
 #include "daw/ui/desktop/PluginBrowserPanel.h"
@@ -116,7 +117,8 @@ public:
         crossfadeClips,
         nextTake,
         previousTake,
-        newGroup
+        newGroup,
+        midiAssignments
     };
 
     /** pluginLibrary: the app's plugins (null: only the built-in effects). */
@@ -140,6 +142,11 @@ public:
     /** The app's co-op session (null: the Co-op menu is off). The app updates it before
         the session, at the same rate. */
     void setCoopSession(controller::CoopSession* coopToUse);
+
+    /** A knob or button of a MIDI controller: learns it, moves what it is assigned to,
+        or does its transport action. */
+    void handleControlChange(const engine::io::ControlChange& change);
+    [[nodiscard]] controller::MidiControl& getMidiControl() noexcept { return midiControl; }
 
     /** Co-op > Host a Session... or Join a Session..., with a link filled in (the app's
         micinstation:// links). */
@@ -272,9 +279,11 @@ private:
     AnimationLink mixerSlide{*this, appearance::AnimationEffect::panelTransitions,
                              [this](double seconds) { mixerFrame(seconds); }};
     std::unique_ptr<ThemeCrossfade> crossfade;
+    controller::MidiControl midiControl{session}; // above the windows: the panel ends learning
     std::unique_ptr<PanelWindow> previewsWindow;
     std::unique_ptr<PanelWindow> animationsWindow;
     std::unique_ptr<PanelWindow> pluginManagerWindow;
+    std::unique_ptr<PanelWindow> midiAssignmentsWindow;
     std::unique_ptr<PanelWindow> aboutWindow;
     std::unique_ptr<PanelWindow> updateWindow;
     std::unique_ptr<PanelWindow> firstLaunchWindow;

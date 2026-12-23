@@ -1469,6 +1469,26 @@ Modules with one-way dependencies:
   pass in progress and tag a clip "2/4" (a menu; T and Shift+T); the piano roll's "select
   all" and "quantise everything" keep to the notes of the take that plays.
 
+- Writing automation (Phase 14): `Session::setAutomationWrite()` (off / touch / latch,
+  app-wide, not saved). While playing, a setter for a volume, pan, send level or effect
+  parameter goes to a pass instead of the model (plugin editor gestures too); the held
+  target's curve is left out of the arrangement (`buildArrangement()`'s value override),
+  so the hand is heard. `writtenPass()` (`AutomationEditing`) puts the pass's samples,
+  thinned to 0.5 % of the range, over the covered stretch of the lane only. Touch ends on
+  release (without a drag, 0.5 s of song after the last move), latch at the stop; a loop
+  wrap or seek ends and restarts it; each pass is one undo step and switches the owner to
+  Read. Views enable a control with `canMoveControl()`. In co-op the lock is asked at the
+  start and at the write.
+- MIDI controllers (Phase 14): `AudioDeviceHost` queues every controller message for the
+  message thread (`takeControlChange()`); assigned ones (`setAssignedControllers()`, atomic
+  bits) do not reach the engine. `controller::MidiControl` keeps the assignments (CC and
+  channel to a `MidiTarget` naming no project object: transport, master volume, volume and
+  pan of the track at a position, a parameter of an effect or plugin kind, the one whose
+  editor was used last), learns them (move a control on screen or choose a transport
+  action, then the knob), applies pickup and makes moves less than 0.5 s apart one undo
+  step (`Session::setControl()`). `MidiAssignmentsPanel` (Transport > MIDI Assignments)
+  edits them; they are JSON in the user settings ("midiAssignments").
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2734,3 +2754,44 @@ Phase 13 decisions:
 - Not while recording: changing an output or a sidechain (it can change latency).
 - Presets leave the sidechain source out; loading one keeps the current source.
 
+
+Phase 14 (in review): automation recording and MIDI learn. With writing on (Touch or
+Latch), moving a control while the song plays writes it into its automation lane; a MIDI
+controller's knobs and buttons can be assigned to controls and to the transport. No project
+format or protocol change. Out of scope: the Write mode (which overwrites without a touch),
+a mode per track, trimming curves, control surfaces (MCU), feedback to the controller.
+
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. Controller: what a written pass makes of a lane (pure functions, thinning)
+- [x] 2. Session: write mode, passes for mixer controls and effect parameters, their curves
+      held back while written
+- [x] 3. Plugin editor gestures write too
+- [x] 4. Desktop UI: the write switch, controls enabled while writing
+- [x] 5. Engine: controller messages to the message thread, assigned ones kept from tracks
+- [x] 6. Controller: assignments, learning, pickup
+- [x] 7. Desktop UI: learn mode, the list of assignments, the user settings
+- [x] 8. UI tests in every theme, documents, listening tests, version 0.14.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 178 to 186), waiting for the user
+
+Phase 14 decisions:
+
+- Writing is one switch for the app (Off / Touch / Latch), personal and not saved: a
+  project opens with it off. Only one's own moves write, never a remote change or undo.
+- A pass starts at the first move while playing, at the heard position. Touch ends it on
+  release (a move outside a drag: half a second of song after the last one); Latch holds
+  the last value until the transport stops. A loop wrap or a seek ends it, and it goes on
+  as a new one.
+- A pass replaces only the range it covered; the curve before and after stays. Still hands
+  make flat stretches, and the points are thinned (0.5 % of the range). Each pass is one
+  undo step. Writing switches the owner's automation to Read.
+- While a target is written its curve is left out of the arrangement, so the hand is heard.
+  A control with automation can be moved only while writing is on and the song plays.
+- In co-op a pass checks the lock when it starts and when it is written; if someone else
+  holds the track by then, it is dropped with a message.
+- MIDI assignments are controller (CC) number and channel, from any device, kept in the
+  user settings, and never reach the tracks. Targets do not name objects of one project:
+  play, stop, record, loop; the master volume; volume and pan of the track at a position;
+  a parameter of an effect or plugin kind (the one whose editor was last used, else the
+  first in the project).
+- Learning: switch it on, move the control on screen, then the knob. A knob takes over a
+  control once it passes its value (pickup); a button acts when it goes past the middle.

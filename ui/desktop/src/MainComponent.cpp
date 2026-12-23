@@ -186,6 +186,21 @@ void MainComponent::setAppServices(AppServices servicesToUse)
         session.setPresetsFolder(presets);
         sampleBrowser.setSettings(appServices.settings);
     }
+    midiControl.onAssignmentsChanged = nullptr;
+    if (appServices.settings != nullptr)
+        midiControl.readJson(appServices.settings->getMidiAssignments());
+    midiControl.onAssignmentsChanged = [this]
+    {
+        if (appServices.settings != nullptr)
+        {
+            appServices.settings->setMidiAssignments(midiControl.toJson());
+            appServices.settings->save();
+        }
+        if (appServices.setAssignedControllers)
+            appServices.setAssignedControllers(midiControl.getAssignedControllers());
+    };
+    if (appServices.setAssignedControllers)
+        appServices.setAssignedControllers(midiControl.getAssignedControllers());
     if (coop != nullptr && appServices.settings != nullptr)
         coop->setFollowing(appServices.settings->getCoopPreferences().follow);
     commandManager.commandStatusChanged();
@@ -202,6 +217,28 @@ void MainComponent::setCoopSession(controller::CoopSession* coopToUse)
     if (coop != nullptr && appServices.settings != nullptr)
         coop->setFollowing(appServices.settings->getCoopPreferences().follow);
     commandManager.commandStatusChanged();
+}
+
+void MainComponent::handleControlChange(const engine::io::ControlChange& change)
+{
+    const auto action = midiControl.handle(change);
+    if (!action)
+        return;
+    switch (*action)
+    {
+    case controller::TransportAction::play:
+        session.play();
+        break;
+    case controller::TransportAction::stop:
+        session.stop();
+        break;
+    case controller::TransportAction::record:
+        commandManager.invokeDirectly(record, false);
+        break;
+    case controller::TransportAction::loop:
+        commandManager.invokeDirectly(toggleLoop, false);
+        break;
+    }
 }
 
 juce::File MainComponent::coopFolder() const
@@ -1164,7 +1201,8 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                        toggleIncludePreReleases, toggleCrashReports, showPrivacy, coopHost, coopJoin,
                        coopShowSession, coopCopyInvite, coopPlayForEveryone, coopStopForEveryone,
                        coopToggleFollow, coopLeave, coopClose, splitClips,
-                       cutSelection, copySelection, pasteClipboard, crossfadeClips, nextTake, previousTake});
+                       cutSelection, copySelection, pasteClipboard, crossfadeClips, nextTake, previousTake,
+                       midiAssignments});
 
     const auto numThemes = static_cast<int>(themes.getLibrary().getThemes().size());
     for (int index = 0; index < std::min(numThemes, lastTheme - firstTheme + 1); ++index)
@@ -1265,6 +1303,10 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
         result.setInfo("Loop", "Loops the loop region, or the whole project", "Transport", 0);
         result.addDefaultKeypress('l', 0);
         result.setTicked(project.isLoopEnabled());
+        break;
+    case midiAssignments:
+        result.setInfo("MIDI Assignments...", "Assigns the knobs and buttons of MIDI controllers",
+                       "Transport", 0);
         break;
     case toggleSnap:
         result.setInfo("Snap to Grid", "Snaps clips and edits to the grid", "Transport", 0);
@@ -1668,6 +1710,10 @@ bool MainComponent::perform(const InvocationInfo& info)
         break;
     case discardRecording:
         confirmDiscardRecording();
+        break;
+    case midiAssignments:
+        showPanel(midiAssignmentsWindow, "MIDI Assignments",
+                  [this] { return std::make_unique<MidiAssignmentsPanel>(midiControl); });
         break;
     case panic:
         session.panic();

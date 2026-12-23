@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace daw::controller
 {
@@ -32,6 +33,11 @@ using MidiDeviceLookup = std::function<int(const juce::String& deviceName)>;
 /** A sample an instrument plays, loaded at the rate being built for; null while it
     loads (or if it failed). */
 using SampleLookup = std::function<std::shared_ptr<const engine::Sample>(const juce::File& file)>;
+
+/** A target whose value (normalised) a hand holds: it stands for the target's own
+    value, and its curve is left out. Nothing for any other target. */
+using ValueOverride =
+    std::function<std::optional<double>(const ChainOwner& owner, const model::AutomationTarget& target)>;
 
 /**
     The engine's view of a project at one sample rate: ticks become samples, mute,
@@ -65,7 +71,8 @@ using SampleLookup = std::function<std::shared_ptr<const engine::Sample>(const j
 [[nodiscard]] std::unique_ptr<engine::Arrangement>
 buildArrangement(const model::Project& project, double sampleRate, const SourceLookup& sources,
                  const MeterLookup& meters = {}, const EffectLookup& effects = {},
-                 const MidiDeviceLookup& midiDevices = {}, const SampleLookup& samples = {});
+                 const MidiDeviceLookup& midiDevices = {}, const SampleLookup& samples = {},
+                 const ValueOverride& overrides = {});
 
 /** The identity a note has in every arrangement built from its clip. */
 [[nodiscard]] std::uint64_t noteIdentity(model::ObjectId clipId, std::int32_t noteId) noexcept;

@@ -328,6 +328,9 @@ ui::desktop::AppServices AppController::appServices()
     services.installUpdate = [this](std::function<void(const juce::String&)> onProblem) {
         installUpdate(std::move(onProblem));
     };
+    services.setAssignedControllers = [this](const engine::io::ControllerSet& controllers) {
+        deviceHost.setAssignedControllers(controllers);
+    };
     return services;
 }
 
@@ -654,6 +657,8 @@ void AppController::timerCallback()
     logPlugins();
     if (coop != nullptr)
         coop->update(); // changes of others reach the session before it builds the engine's
+    while (const auto change = deviceHost.takeControlChange())
+        view().handleControlChange(*change);
     session.update();
     if (recovery != nullptr && !runOptions.smokeTest.has_value())
         recovery->update(session, juce::Time::getMillisecondCounterHiRes() / 1000.0);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "daw/engine/io/AudioDeviceHost.h"
 #include <juce_core/juce_core.h>
 
 #include <functional>
@@ -32,6 +33,9 @@ struct AppServices
 
     /** Why this copy cannot replace itself (then the update panel offers the download). */
     juce::String updateInstallProblem;
+
+    /** These controllers are assigned: the app keeps them from the tracks. */
+    std::function<void(const engine::io::ControllerSet&)> setAssignedControllers;
 
     /** Installs the downloaded update: offers to save, quits and starts the new version;
         calls back with a reason if it cannot. */

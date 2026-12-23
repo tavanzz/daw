@@ -31,7 +31,7 @@ public:
 
     /** The narrowest the window gets: the transport bar's controls side by side, with the
         widest theme's logo. */
-    static constexpr int minimumWidth = 1220;
+    static constexpr int minimumWidth = 1260;
 
     [[nodiscard]] MainComponent& getMainComponent() noexcept { return *mainComponent; }
 

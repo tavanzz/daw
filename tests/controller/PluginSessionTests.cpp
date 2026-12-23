@@ -566,3 +566,42 @@ TEST_CASE("A plugin's sidechain hears the key track in playback and export",
     reader->read(&exported, 0, exported.getNumSamples(), 0, true, true);
     CHECK(exported.getSample(0, 24000) == 0.875f);
 }
+
+TEST_CASE("A gesture in a plugin's editor writes automation while writing is on",
+          "[controller][plugins][automation][writing]")
+{
+    daw::test::TemporaryDirectory directory;
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({constantFile(directory, 0.5f)}, 0);
+    REQUIRE(session.waitForLoads(10000));
+    const auto track = session.getProject().getTrack(0).getId();
+    const auto owner = ChainOwner::track(track);
+    const auto gain = session.addPlugin(owner, described(fixture.catalogue, "Gain"));
+    fixture.play(2);
+    auto* plugin = session.findPlugin(gain);
+    REQUIRE(plugin != nullptr);
+    auto& parameter = *plugin->getPlugin().getParameters()[0];
+    const auto parameterId = plugin->getDescription().parameters[0].id;
+    const auto target = daw::model::AutomationTarget::effectParameter(gain, parameterId);
+
+    session.setAutomationWrite(daw::controller::AutomationWrite::touch);
+    session.play();
+    fixture.play(20);
+    parameter.beginChangeGesture();
+    parameter.setValueNotifyingHost(0.25f);
+    fixture.play(20);
+    CHECK(session.isWriting(owner, target));
+    CHECK(fixture.play(1).back() == 0.25f);
+    parameter.endChangeGesture();
+    fixture.play(1);
+    CHECK_FALSE(session.isWriting(owner, target));
+    CHECK_FALSE(session.getEffect(gain)->getParameter(parameterId).has_value()); // its own value stays
+    CHECK(session.getUndoDescription() == "Write Automation");
+
+    // The curve has it back: the plugin follows it again.
+    CHECK(fixture.play(30).back() == 0.5f);
+    CHECK(plugin->getParameter(0) == 0.5f);
+    const auto lane = session.getAutomation(owner).getLane(session.getAutomation(owner).indexOfLane(target));
+    CHECK(lane.getNumPoints() >= 2);
+}
