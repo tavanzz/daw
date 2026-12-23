@@ -1384,6 +1384,10 @@ Modules with one-way dependencies:
   starts, and a neutral clip is mixed sample for sample as before. A split gives each half
   the fade of its own end.
 
+- Fades and gain in the timeline (Phase 10): `TrackLanes` draws a selected audio clip's
+  fade handles at its top corners and its gain tag (dB) at the bottom left, both dragged
+  (one gesture each, a double-click on the tag is 0 dB); the waveform is scaled by both.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2532,7 +2536,7 @@ reverse, consolidate, loop recording.
 - [x] 3. Split clips at the playhead; a split clip sounds bit for bit as before
 - [x] 4. Cut, copy and paste clips and notes
 - [x] 5. Clip gain and fades: project format 7, network protocol 2, engine
-- [ ] 6. Clip gain and fades in the desktop UI
+- [x] 6. Clip gain and fades in the desktop UI
 - [ ] 7. Crossfades between overlapping clips
 - [ ] 8. MP3 and FLAC import
 - [ ] 9. FLAC export

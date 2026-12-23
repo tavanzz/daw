@@ -131,6 +131,7 @@ add_executable(daw_ui_tests
     support/WindowManagerAtoms.cpp
     ui/AlertsTests.cpp
     ui/AnimationClockTests.cpp
+    ui/ClipEditingUiTests.cpp
     ui/CoopUiTests.cpp
     ui/HelpPanelsTests.cpp
     ui/MidiUiTests.cpp

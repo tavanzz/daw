@@ -3,6 +3,7 @@
 #include "daw/ui/desktop/AnimationLink.h"
 #include "daw/ui/desktop/ArrangeState.h"
 #include "daw/ui/desktop/AutomationLanes.h"
+#include "daw/ui/desktop/ThemedLookAndFeel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -18,6 +19,9 @@ namespace daw::ui::desktop
     - Click a clip to select it (Shift adds to the selection); drag it to move it,
       also onto another track; drag its left or right edge to trim it. Moves and
       edges snap to the grid unless Cmd is held. Each drag is one undo step.
+    - An audio clip's fades are dragged by the handles at its top corners, its gain by
+      the decibel tag at the bottom left (up and down; a double-click puts it back to
+      0 dB). The waveform shows both.
     - Click empty space to move the playhead there.
     - Drop audio files: one file onto a track goes onto that track, otherwise each
       file gets a new track; all start where they were dropped. MIDI files dropped
@@ -65,7 +69,10 @@ private:
     {
         body,
         startEdge,
-        endEdge
+        endEdge,
+        fadeIn,
+        fadeOut,
+        gain
     };
 
     struct Hit
@@ -81,6 +88,9 @@ private:
         model::ClipBounds original;
         model::Ticks pointerStart = 0;
         bool started = false;
+        model::Ticks fadeIn = 0;
+        model::Ticks fadeOut = 0;
+        double gain = 1.0;
     };
 
     [[nodiscard]] std::optional<Hit> clipAt(juce::Point<float> point) const;
@@ -90,6 +100,12 @@ private:
     void drawWaveform(juce::Graphics& g, juce::Rectangle<float> area, const model::Clip& clip,
                       const engine::io::PooledSource& source) const;
     void drawRecordings(juce::Graphics& g) const;
+    /** Where the fade handles and the gain tag of an audio clip are (empty: too small). */
+    [[nodiscard]] juce::Rectangle<float> fadeHandle(juce::Rectangle<float> clipArea,
+                                                    const model::Clip& clip, bool atStart) const;
+    [[nodiscard]] juce::Rectangle<float> gainTag(juce::Rectangle<float> clipArea) const;
+    void drawFades(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
+                   const ThemedLookAndFeel::ClipStyle& style, bool selected) const;
 
     [[nodiscard]] juce::Rectangle<float> rowBounds(int row) const;
     [[nodiscard]] juce::Rectangle<int> visibleArea() const;

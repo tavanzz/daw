@@ -14,6 +14,24 @@ namespace
 {
 
 constexpr float edgeWidth = 6.0f;
+constexpr float handleSize = 9.0f;
+constexpr float gainTagWidth = 58.0f;
+constexpr float gainTagHeight = 14.0f;
+constexpr double decibelsPerPixel = 0.25;
+constexpr double silentDecibels = -60.0;
+
+double decibelsOf(double gain)
+{
+    return juce::Decibels::gainToDecibels(gain, silentDecibels);
+}
+
+juce::String gainText(double gain)
+{
+    const auto db = decibelsOf(gain);
+    if (db <= silentDecibels)
+        return "-inf dB";
+    return (db > 0.05 ? "+" : "") + juce::String(std::abs(db) < 0.05 ? 0.0 : db, 1) + " dB";
+}
 // How long a clip whose length is not known yet (its file is loading) looks.
 constexpr model::Ticks placeholderLength = 2 * model::ticksPerSecond;
 
@@ -377,7 +395,69 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
         look.drawClipName(g, textArea.withX(std::max(textArea.getX(), 2.0f)), name, style);
     }
 
+    if (ready)
+        drawFades(g, bounds, clip, style, selected);
     look.drawClipOutline(g, bounds, style, selected);
+}
+
+juce::Rectangle<float> TrackLanes::fadeHandle(juce::Rectangle<float> clipArea,
+                                              const model::Clip& clip, bool atStart) const
+{
+    if (clipArea.getWidth() < 3.0f * handleSize)
+        return {};
+    const auto length = atStart ? clip.getFadeIn() : clip.getFadeOut();
+    const auto pixels = std::min(clipArea.getWidth(),
+                                 static_cast<float>(static_cast<double>(length)
+                                                    / state.viewport.getTicksPerPixel()));
+    const float x = atStart ? clipArea.getX() + pixels : clipArea.getRight() - pixels;
+    const float top = clipArea.getY() + ThemedLookAndFeel::get(*this).clipHeaderHeight();
+    return juce::Rectangle<float>(handleSize, handleSize)
+        .withPosition(std::clamp(x - handleSize / 2.0f, clipArea.getX(),
+                                 clipArea.getRight() - handleSize),
+                      top);
+}
+
+juce::Rectangle<float> TrackLanes::gainTag(juce::Rectangle<float> clipArea) const
+{
+    if (clipArea.getWidth() < gainTagWidth + 2.0f * edgeWidth)
+        return {};
+    // Kept in view on a clip that starts before it.
+    const float x = std::max(clipArea.getX() + edgeWidth,
+                             std::min(2.0f, clipArea.getRight() - edgeWidth - gainTagWidth));
+    return {x, clipArea.getBottom() - gainTagHeight - 2.0f, gainTagWidth, gainTagHeight};
+}
+
+void TrackLanes::drawFades(juce::Graphics& g, juce::Rectangle<float> bounds, const model::Clip& clip,
+                           const ThemedLookAndFeel::ClipStyle& style, bool selected) const
+{
+    const auto& look = ThemedLookAndFeel::get(*this);
+    const float top = bounds.getY() + look.clipHeaderHeight();
+    const auto pixels = [this, &bounds](model::Ticks length) {
+        return std::min(bounds.getWidth(),
+                        static_cast<float>(static_cast<double>(length)
+                                           / state.viewport.getTicksPerPixel()));
+    };
+
+    juce::Graphics::ScopedSaveState saved(g);
+    g.reduceClipRegion(bounds.toNearestInt());
+    g.setColour(style.waveform);
+    if (clip.getFadeIn() > 0)
+        g.drawLine(bounds.getX(), bounds.getBottom(), bounds.getX() + pixels(clip.getFadeIn()), top,
+                   1.5f);
+    if (clip.getFadeOut() > 0)
+        g.drawLine(bounds.getRight() - pixels(clip.getFadeOut()), top, bounds.getRight(),
+                   bounds.getBottom(), 1.5f);
+    if (selected)
+        for (const bool atStart : {true, false})
+            if (const auto handle = fadeHandle(bounds, clip, atStart); !handle.isEmpty())
+                g.fillRect(handle.reduced(1.0f));
+
+    if (const auto tag = gainTag(bounds); !tag.isEmpty() && (selected || clip.getGain() != 1.0))
+    {
+        g.setColour(style.header);
+        g.fillRect(tag);
+        look.drawClipName(g, tag.reduced(3.0f, 0.0f), gainText(clip.getGain()), style);
+    }
 }
 
 void TrackLanes::drawRecordings(juce::Graphics& g) const
@@ -515,6 +595,18 @@ void TrackLanes::drawWaveform(juce::Graphics& g, juce::Rectangle<float> area,
             high = std::max(high, range.max);
         }
 
+        // As loud as it plays: the clip's gain and fades.
+        const auto inClip = static_cast<double>(state.viewport.xToTicks(x + 0.5) - position);
+        double level = clip.getGain();
+        if (const auto fade = clip.getFadeIn(); fade > 0)
+            level *= std::clamp(inClip / static_cast<double>(fade), 0.0, 1.0);
+        if (const auto fade = clip.getFadeOut(); fade > 0 && clip.getLength())
+            level *= std::clamp((static_cast<double>(*clip.getLength()) - inClip)
+                                    / static_cast<double>(fade),
+                                0.0, 1.0);
+        low = std::max(-1.0f, low * static_cast<float>(level));
+        high = std::min(1.0f, high * static_cast<float>(level));
+
         if (high > low)
             g.drawVerticalLine(x, middle - high * halfHeight, middle - low * halfHeight + 1.0f);
     }
@@ -541,6 +633,19 @@ std::optional<TrackLanes::Hit> TrackLanes::clipAt(juce::Point<float> point) cons
             continue;
 
         Hit hit{clip.getId(), trackIndex, Zone::body};
+        if (!clip.isMidi() && clip.getLength().has_value())
+        {
+            // The handles and the tag come before the edges they sit on.
+            const bool selected = state.selection.contains(clip.getId());
+            if (fadeHandle(bounds, clip, true).contains(point))
+                hit.zone = Zone::fadeIn;
+            else if (fadeHandle(bounds, clip, false).contains(point))
+                hit.zone = Zone::fadeOut;
+            else if ((selected || clip.getGain() != 1.0) && gainTag(bounds).contains(point))
+                hit.zone = Zone::gain;
+            if (hit.zone != Zone::body)
+                return hit;
+        }
         const bool trimmable = clip.getLength().has_value() && bounds.getWidth() > 3.0f * edgeWidth;
         if (trimmable && point.x < bounds.getX() + edgeWidth)
             hit.zone = Zone::startEdge;
@@ -572,6 +677,13 @@ void TrackLanes::mouseDoubleClick(const juce::MouseEvent& event)
     // clip of one bar, from the bar line before the click, and opens it.
     auto& session = state.session;
     const auto& project = session.getProject();
+    if (const auto hit = clipAt(event.position); hit && hit->zone == Zone::gain)
+    {
+        state.session.setClipGain(hit->clipId, 1.0);
+        contentChanged();
+        return;
+    }
+
     if (const auto hit = clipAt(event.position))
     {
         const auto location = project.findClip(hit->clipId);
@@ -606,8 +718,12 @@ void TrackLanes::mouseMove(const juce::MouseEvent& event)
     }
 
     const auto hit = clipAt(event.position);
-    setMouseCursor(hit && hit->zone != Zone::body ? juce::MouseCursor::LeftRightResizeCursor
-                                                   : juce::MouseCursor::NormalCursor);
+    auto cursor = juce::MouseCursor::NormalCursor;
+    if (hit && hit->zone == Zone::gain)
+        cursor = juce::MouseCursor::UpDownResizeCursor;
+    else if (hit && hit->zone != Zone::body)
+        cursor = juce::MouseCursor::LeftRightResizeCursor;
+    setMouseCursor(cursor);
 }
 
 void TrackLanes::mouseDown(const juce::MouseEvent& event)
@@ -649,7 +765,8 @@ void TrackLanes::mouseDown(const juce::MouseEvent& event)
     const auto clip = state.session.getProject()
                           .getTrack(location->trackIndex)
                           .getClip(location->clipIndex);
-    drag = Drag{*hit, clip.getBounds(), state.viewport.xToTicks(event.position.x), false};
+    drag = Drag{*hit,  clip.getBounds(), state.viewport.xToTicks(event.position.x),
+                false, clip.getFadeIn(), clip.getFadeOut(), clip.getGain()};
     contentChanged();
 }
 
@@ -673,7 +790,12 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
             return;
         drag->started = true;
         const bool copying = drag->hit.zone == Zone::body && event.mods.isAltDown();
-        session.beginGesture(copying ? "Copy Clip" : drag->hit.zone == Zone::body ? "Move Clip" : "Trim Clip");
+        const auto zone = drag->hit.zone;
+        session.beginGesture(copying              ? "Copy Clip"
+                             : zone == Zone::body ? "Move Clip"
+                             : zone == Zone::gain ? "Clip Gain"
+                             : zone == Zone::fadeIn || zone == Zone::fadeOut ? "Clip Fades"
+                                                                            : "Trim Clip");
 
         // Alt+drag: the copy is what moves; the original stays.
         if (copying)
@@ -718,6 +840,29 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
         session.setClipBounds(drag->hit.clipId,
                               controller::trimmedStart(original, original.position + delta, snap));
         break;
+    case Zone::fadeIn:
+    case Zone::fadeOut:
+    {
+        const bool atStart = drag->hit.zone == Zone::fadeIn;
+        const auto length = original.length.value_or(0);
+        const auto other = atStart ? drag->fadeOut : drag->fadeIn;
+        const auto wanted = atStart ? drag->fadeIn + delta : drag->fadeOut - delta;
+        const auto fade =
+            std::clamp(wanted, model::Ticks{0}, std::max(model::Ticks{0}, length - other));
+        session.setClipFades(drag->hit.clipId, atStart ? fade : drag->fadeIn,
+                             atStart ? drag->fadeOut : fade);
+        break;
+    }
+    case Zone::gain:
+    {
+        // Up is louder. Cmd for fine steps.
+        const double step = decibelsPerPixel * (event.mods.isCommandDown() ? 0.2 : 1.0);
+        const auto db = std::max(silentDecibels, decibelsOf(drag->gain)
+                                                     - event.getDistanceFromDragStartY() * step);
+        session.setClipGain(drag->hit.clipId,
+                            db <= silentDecibels ? 0.0 : juce::Decibels::decibelsToGain(db));
+        break;
+    }
     case Zone::endEdge:
     {
         const auto file =
