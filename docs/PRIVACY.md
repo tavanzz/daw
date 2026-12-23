@@ -79,6 +79,9 @@ only.
   (the audio device it opened, plugins it scanned, errors it showed, the names of the
   project files it opened and saved) to help find out what went wrong. Help > Open Log
   Folder shows them. They are never sent: you can send one yourself if you want help.
+- **Presets and samples**: your presets in the settings folder's `Presets` (with copies of
+  the samples they use, and the factory kit), and the list of sample folders and favourites
+  you chose in the settings. The files in those folders are only read.
 - **Copies of your work**: while a project has unsaved changes, a recovery copy of it in the
   settings folder's `Recovery`, removed once saved or on a normal quit; and, next to each saved
   project, `Backups` with what its last 10 saves replaced.

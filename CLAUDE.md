@@ -2624,7 +2624,7 @@ The second block (approved 2026-12-23): Phase 11 the browser of samples, kits an
 (Signalsmith Stretch, MIT, pitch unchanged). Each has its own branch and draft PR, on the
 one before.
 
-Phase 11 (in progress): browser of samples, kits and presets. The user's own folders of
+Phase 11 (in review): browser of samples, kits and presets. The user's own folders of
 audio files, searched and auditioned, dragged onto tracks, the sampler and the drum pads;
 presets of instruments and effects, plugins included; a drum kit we generate. No project
 format or protocol change. Out of scope: tempo and key detection, stretching loops (Phase
@@ -2636,7 +2636,8 @@ format or protocol change. Out of scope: tempo and key detection, stretching loo
 - [x] 3. Presets: files, saving and loading as one undo step, plugins' state
 - [x] 4. Factory kit and presets
 - [x] 5. Desktop UI: browser pages, drag and drop, preset menus
-- [ ] 6. UI tests in every theme, documents, listening tests, version 0.11.0
+- [x] 6. UI tests in every theme, documents, listening tests, version 0.11.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 154 to 162), waiting for the user
 
 Phase 11 decisions:
 

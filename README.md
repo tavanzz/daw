@@ -108,6 +108,10 @@ notes, clip gain, fades and crossfades, FLAC and MP3 import, and export as WAV, 
 MP3, mixed or as stems. Project format version 7; co-op protocol version 2, so everyone
 in a session needs the same version and a co-op server must be updated too.
 
+Phase 11 (v0.11.0): a browser of samples, kits and presets. Your own folders of audio
+files, previewed and dragged in; presets of instruments, effects and plugins; a factory
+drum kit synthesised by the project.
+
 ## Building
 
 ### Requirements
@@ -245,6 +249,16 @@ Plugins:
   saved untouched until the plugin is back. File > Open Without Plugins opens a project
   with every plugin off (load each from its slot's menu); if a plugin crashes the app,
   the next start keeps that one off and offers to open the project again.
+
+Samples and presets (B opens the browser):
+
+- Samples: "Add Folder..." lists a folder's WAV, AIFF, FLAC and MP3 files. A click
+  previews one (the switch and volume above the list), a double-click imports it at the
+  playhead, or drag it onto a track, the sampler or a drum pad. The star keeps favourites.
+  Loops play at their own speed, not the project's.
+- Presets: the "Presets" button of an instrument, effect or plugin window saves what it
+  holds under a name and loads it again (undoable). The browser's Presets page lists them
+  all, with a factory drum kit and synth sounds: drag one onto a track or mixer slot.
 
 Effects, buses and automation:
 
