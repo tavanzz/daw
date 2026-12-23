@@ -319,6 +319,8 @@ TEST_CASE("The transport bar's controls fit the narrowest window in every theme"
         {
             const auto bounds = control->getBounds();
             CHECK_FALSE(bounds.isEmpty());
+            // Not merely there: wide enough to be read and clicked.
+            CHECK(bounds.getWidth() >= 48);
             CHECK(bar->getLocalBounds().contains(bounds));
             for (const auto& other : placed)
                 CHECK_FALSE(bounds.intersects(other));
