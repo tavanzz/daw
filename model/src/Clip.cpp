@@ -156,7 +156,21 @@ bool Clip::selectTake(int index, juce::UndoManager* undoManager)
     const auto moved = takes->starts[static_cast<std::size_t>(index)]
                        - takes->starts[static_cast<std::size_t>(takes->active)];
     auto bounds = getBounds();
-    bounds.offset = std::max(Ticks{0}, bounds.offset + moved);
+    bounds.offset += moved;
+    // Extended to before where the other take begins in the file: the clip starts where
+    // that one does, so that what plays stays in time.
+    if (bounds.offset < 0)
+    {
+        const auto short_ = -bounds.offset;
+        bounds.offset = 0;
+        bounds.position += short_;
+        if (bounds.length)
+        {
+            if (*bounds.length <= short_)
+                return false;
+            bounds.length = *bounds.length - short_;
+        }
+    }
     setBounds(bounds, undoManager);
     state.setProperty(ids::take, index, undoManager);
     return true;

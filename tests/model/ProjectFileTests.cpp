@@ -1716,6 +1716,14 @@ TEST_CASE("A clip's takes are saved; choosing one moves the offset and keeps tri
     CHECK_FALSE(right.selectTake(2));
     CHECK_FALSE(right.selectTake(3));
 
+    // Extended left past where the first take begins in the file, then back to it: the
+    // clip starts later, so that the take stays in time.
+    auto extended = track.addClip(juce::File("/tmp/take.wav"), {1000, 450, 500});
+    extended.setTakes({{100, 600}, 1});
+    REQUIRE(extended.selectTake(0));
+    CHECK(extended.getBounds() == daw::model::ClipBounds{1050, 0, 450});
+    track.removeClip(track.getNumClips() - 1);
+
     const auto json = daw::model::toJson(project, juce::File("/tmp"));
     const auto loaded = daw::model::fromJson(json, juce::File("/tmp"));
     REQUIRE(loaded.project.has_value());

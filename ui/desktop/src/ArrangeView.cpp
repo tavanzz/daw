@@ -173,6 +173,7 @@ void ArrangeView::duplicateSelection()
 
 void ArrangeView::stepTakes(int by)
 {
+    state.session.beginGesture("Choose Take"); // several clips: one undo step
     for (const auto id : state.selection)
         if (const auto location = state.session.getProject().findClip(id))
             if (const auto takes = state.session.getProject()
@@ -183,6 +184,7 @@ void ArrangeView::stepTakes(int by)
                 const int count = static_cast<int>(takes->starts.size());
                 state.session.setClipTake(id, (takes->active + by % count + count) % count);
             }
+    state.session.endGesture();
     trackArea->lanes.contentChanged();
 }
 
