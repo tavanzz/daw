@@ -28,6 +28,9 @@ add_library(daw_ui_desktop STATIC
     src/PanelWindow.cpp
     src/PianoRoll.cpp
     src/PluginBrowserPanel.cpp
+    src/PresetBrowserPanel.cpp
+    src/PresetButton.cpp
+    src/SampleBrowserPanel.cpp
     src/PluginEditorWindow.cpp
     src/PluginManagerPanel.cpp
     src/PrerenderedImages.cpp

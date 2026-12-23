@@ -409,3 +409,28 @@ open build/release/app/daw_app_artefacts/Release/MICINSTATION.app
 
 Anything else (a click at a cut or a fade, a stem that differs, a file another program
 cannot open) is a bug: note the check number and what you did.
+
+## Phase 11 checks (samples, kits and presets)
+
+Build and open the app. Keep a folder of your own samples and loops at hand (WAV or MP3).
+Use headphones and a moderate volume.
+
+```bash
+cmake --preset release && cmake --build --preset release
+open build/release/app/daw_app_artefacts/Release/MICINSTATION.app
+```
+
+| # | Do | You should hear / see |
+|---|----|------------------------|
+| 154 | B, then "Samples", "Add Folder..." and choose your folder (macOS may ask to allow it). | The files appear with their folders; typing in Search narrows the list. |
+| 155 | Click a few files quickly, then a long loop, then untick "Preview" while it plays. | Each click plays that file at once, stopping the one before with no click; unticking stops it. The volume slider changes the next preview. Space still plays the project. |
+| 156 | Press play, then preview a sample. | The preview sounds over the project, which goes on. |
+| 157 | Drag a loop onto an audio track; double-click another. | A clip at the drop point; the double-click adds a new track at the playhead. |
+| 158 | "Presets": drag "Factory kit" below the tracks. Draw notes from C1 to D#2 in a clip of that track and play. | A drum track: kick, rim, snare, clap, hats and toms, a crash and a ride. No clicks, the hats cut each other. |
+| 159 | Drag each factory synth preset onto a MIDI track with the synth and play a few notes. | A soft slow pad, a short deep bass, a pluck that dies quickly, a lead with glide. The track keeps its effects and automation; Cmd+Z brings the previous sound back in one step. |
+| 160 | Open the drum sampler, drag one of your samples from the browser onto a pad, then "Presets" > "Save Preset..." as "My kit". Move or rename the original file. Make a new drum track and load "My kit". | The pad plays your sample, though the original is gone (the preset keeps a copy). |
+| 161 | Open one of your plugins, change its sound, save a preset, change it again, load the preset, Cmd+Z, Shift+Cmd+Z. | The saved sound comes back; undo returns to the changed one and redo to the saved one. |
+| 162 | Quit and open the app again. | The folders, favourites, the preview switch and volume, and your presets are still there. |
+
+Anything else (a preview that does not stop, a preset that sounds different from when it was
+saved, a crash on a folder) is a bug: note the check number and what you did.

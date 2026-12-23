@@ -1,3 +1,4 @@
+#include "daw/model/PresetFile.h"
 #include "daw/model/ProjectFile.h"
 
 #include "daw/model/FormatVersion.h"
@@ -1327,6 +1328,43 @@ LoadedProject loadProject(const juce::File& file)
         result.error = prefix + result.error;
 
     return result;
+}
+
+juce::String toPresetJson(const EffectSettings& settings, const juce::File& folder)
+{
+    // Through an effect of its own, so that presets and projects never differ.
+    Effect effect{juce::ValueTree("Effect")};
+    juce::ValueTree(effect.getState()).setProperty(ids::type, settings.type, nullptr);
+    if (settings.plugin)
+        effect.setPlugin(*settings.plugin);
+    effect.setExtraState(settings.state);
+    for (const auto& [id, value] : settings.parameters)
+        effect.setParameter(id, value);
+    for (const auto& [key, file] : settings.files)
+        effect.setFile(key, file);
+
+    auto json = effectToJson(effect, folder);
+    json.getDynamicObject()->removeProperty(json::id);
+    json.getDynamicObject()->removeProperty(json::bypass);
+    return juce::JSON::toString(makeObject({{"presetVersion", currentPresetVersion},
+                                            {"effect", json}}))
+           + "\n";
+}
+
+juce::Result readPreset(const juce::String& text, const juce::File& folder, EffectSettings& settings)
+{
+    const auto root = juce::JSON::parse(text);
+    const auto& version = root["presetVersion"];
+    if (!version.isInt() || static_cast<int>(version) < 1)
+        return juce::Result::fail("it is not a preset");
+    if (static_cast<int>(version) > currentPresetVersion)
+        return juce::Result::fail("it was saved by a newer version of MICINSTATION");
+
+    EffectFields fields;
+    if (const auto error = readEffectFields(root["effect"], folder, fields); error.isNotEmpty())
+        return juce::Result::fail(error);
+    settings = {fields.type, fields.values, fields.files, fields.extra, fields.plugin};
+    return juce::Result::ok();
 }
 
 } // namespace daw::model

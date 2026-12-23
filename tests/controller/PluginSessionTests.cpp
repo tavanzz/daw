@@ -479,3 +479,32 @@ TEST_CASE("The browser lists built-in and plugin effects and instruments, and dr
     CHECK(onAudio != 0);
     CHECK(session.getProject().getNumTracks() == tracks + 1);
 }
+
+TEST_CASE("A plugin preset loads its state in place, keeps the automation and undoes",
+          "[controller][plugins][presets]")
+{
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto track = session.addTrack("Audio");
+    const auto gain = session.addPlugin({ChainOwner::Kind::track, track}, described(fixture.catalogue, "Gain"));
+    static_cast<void>(fixture.play(2));
+    auto* plugin = session.findPlugin(gain);
+    REQUIRE(plugin != nullptr);
+    const auto parameter = plugin->getDescription().parameters.front().id;
+
+    session.setEffectParameter(gain, parameter, 0.25);
+    const auto preset = session.getEffectSettings(gain);
+    REQUIRE(preset);
+    REQUIRE(preset->plugin);
+
+    session.setEffectParameter(gain, parameter, 0.75);
+    REQUIRE(session.applyPreset(gain, *preset).wasOk());
+    CHECK(session.getEffect(gain)->getId() == gain);
+    CHECK(plugin->getParameter(0) == 0.25f);
+    session.undo();
+    static_cast<void>(fixture.play(1));
+    CHECK(plugin->getParameter(0) == 0.75f);
+    CHECK(session.getEffect(gain)->getParameter(parameter).value_or(-1.0) == 0.75);
+    session.redo();
+    CHECK(plugin->getParameter(0) == 0.25f);
+}

@@ -1415,6 +1415,35 @@ Modules with one-way dependencies:
   ships in `Licences/LAME/`, its source archive with every release; without the program
   the choice is greyed out.
 
+- Sample library (Phase 11): `controller::SampleLibrary` lists the audio files of the
+  folders the user chose on worker threads (macOS may hold a read until the user answers)
+  and searches them; folders and favourites are its JSON, kept by the app.
+- Audition (Phase 11): `engine::Audition` plays one sound, whole in memory at the device
+  rate, over the output after the master and its meter, also while stopped; a new one or a
+  stop fades over 5 ms; clips come back to the message thread to be freed. Never while
+  recording or measuring latency, never in exports.
+
+- Presets (Phase 11): `model::EffectSettings` and `toPresetJson()` / `readPreset()`
+  (`.micpreset`, `currentPresetVersion`, an effect written exactly as projects write it,
+  so a change to that is a change to presets too). `controller::savePreset()` keeps them
+  in `<settings>/Presets/<type or format-id>/` with their sample files copied beside them
+  (a kit is a drum sampler preset). `Session::applyPreset()` changes the effect in place
+  (its automation stays) in one undo step: everything the effect has is set, and for a
+  plugin its state is kept first, then set undoably (the listener hands it over).
+
+- Factory presets (Phase 11): `tools/make_factory_content.py` synthesises a drum kit and
+  writes it with a few synth presets into `controller/factory/` (embedded);
+  `controller::installFactoryPresets()` writes them into the user's presets folder once per
+  version of the content (bump its marker when they change).
+
+- Browser pages (Phase 11): the panel left of the tracks (B) has Plugins
+  (`PluginBrowserPanel`), Samples (`SampleBrowserPanel`: the library, preview on a click,
+  `Session::audition()`) and Presets (`PresetBrowserPanel`). Drags are described
+  "sample:<path>" (the arrange view hands them to the lanes' file drop; the sampler and the
+  drum pads take them too) and "preset:<path>" (`controller::draggedItemFor()`, then
+  `addFromBrowser()`: an instrument preset on a track already playing that instrument loads
+  in place). Effect and plugin editors have a Presets button (`PresetButton`).
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -1594,7 +1623,7 @@ probes it over TLS with the host link it made.
   useless; otherwise make it again if it no longer applies (the configure says so), and
   check again what it is for (the JUCE patch: no microphone request at launch).
 - Don't implement later phases (multiple takes and comping, CLAP, plugin sandboxing,
-  sidechain, presets, MPE, MIDI clock, mobile, editing one track together in co-op,
+  sidechain, MPE, MIDI clock, mobile, editing one track together in co-op,
   playing live together) beyond keeping the architecture ready for them.
 
 ## Status
@@ -2588,3 +2617,34 @@ Phase 10 decisions (agreed before starting):
   separate `lame` program shipped with the app (LGPL: never linked), with its licence
   and sources.
 - Shortcuts: S split, Cmd+X/C/V.
+
+The second block (approved 2026-12-23): Phase 11 the browser of samples, kits and presets;
+12 loop recording with takes; 13 mixer groups and sidechain; 14 automation recording
+(touch and latch) and MIDI learn (mappings in the user settings); 15 time stretching
+(Signalsmith Stretch, MIT, pitch unchanged). Each has its own branch and draft PR, on the
+one before.
+
+Phase 11 (in review): browser of samples, kits and presets. The user's own folders of
+audio files, searched and auditioned, dragged onto tracks, the sampler and the drum pads;
+presets of instruments and effects, plugins included; a drum kit we generate. No project
+format or protocol change. Out of scope: tempo and key detection, stretching loops (Phase
+15), third-party content.
+
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. Sample library: folders, listing on a worker thread, search, favourites
+- [x] 2. Audition in the engine
+- [x] 3. Presets: files, saving and loading as one undo step, plugins' state
+- [x] 4. Factory kit and presets
+- [x] 5. Desktop UI: browser pages, drag and drop, preset menus
+- [x] 6. UI tests in every theme, documents, listening tests, version 0.11.0
+- [ ] Listening tests (`docs/LISTENING_TESTS.md`, checks 154 to 162), waiting for the user
+
+Phase 11 decisions:
+
+- Folders are chosen by the user and kept in the user settings; no third-party samples.
+- Loops play at their original speed.
+- Presets are files of their own (`.micpreset`) in the settings folder, for built-in
+  instruments and effects and for plugins (their state). A kit is a drum sampler preset
+  with its samples copied beside it. Projects never refer to files inside the app.
+- Audition plays through the output after the master, never exported or sent to co-op
+  participants; not while recording or measuring latency.

@@ -36,10 +36,12 @@ add_executable(daw_tests
     controller/PluginCatalogueTests.cpp
     controller/PluginLoadsTests.cpp
     controller/PluginScannerTests.cpp
+    controller/PresetTests.cpp
     controller/ProjectSafetyTests.cpp
     controller/PluginSessionTests.cpp
     controller/MetronomeTests.cpp
     controller/RecordingTests.cpp
+    controller/SampleLibraryTests.cpp
     controller/SessionTests.cpp
     controller/SharedTransportTests.cpp
     controller/StreamingTests.cpp
@@ -56,6 +58,7 @@ add_executable(daw_tests
     engine/DynamicsTests.cpp
     engine/EffectChainTests.cpp
     engine/EffectHostTests.cpp
+    engine/AuditionTests.cpp
     engine/EngineTests.cpp
     engine/EqualiserTests.cpp
     engine/HangingNoteTests.cpp

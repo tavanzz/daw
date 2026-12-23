@@ -11,6 +11,7 @@
 #include "daw/controller/RecordingController.h"
 #include "daw/controller/RecordingJournal.h"
 #include "daw/controller/SampleCache.h"
+#include "daw/model/PresetFile.h"
 #include "daw/engine/Engine.h"
 #include "daw/engine/io/SourcePool.h"
 #include "daw/model/Project.h"
@@ -21,6 +22,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -219,6 +221,31 @@ public:
         "sample", a drum pad's "padN"); an empty file removes it. One undo step. */
     void setInstrumentFile(model::ObjectId effectId, const juce::String& key,
                            const juce::File& file);
+
+    // Presets ----------------------------------------------------------------------------
+
+    /** Where presets are kept (empty: nowhere, the UI offers none). */
+    void setPresetsFolder(const juce::File& folder) { presetsFolder = folder; }
+    [[nodiscard]] const juce::File& getPresetsFolder() const noexcept { return presetsFolder; }
+    /** Views that save or delete a preset say so; those listing them watch the revision. */
+    void notePresetsChanged() noexcept { ++presetsRevision; }
+    [[nodiscard]] int getPresetsRevision() const noexcept { return presetsRevision; }
+
+    /** What a preset of the effect or instrument would hold now; nothing if there is no
+        such effect, or it is a plugin that is not loaded. */
+    [[nodiscard]] std::optional<model::EffectSettings> getEffectSettings(model::ObjectId effectId) const;
+
+    /** Sets the effect or instrument as a preset says, in place (its automation stays),
+        as one undo step. Fails, changing nothing, for a preset of something else, while
+        recording (the latency could change) or in another's lock. */
+    juce::Result applyPreset(model::ObjectId effectId, const model::EffectSettings& settings);
+
+    /** Plays a file's start (30 s at most) over the output, at the given linear gain, to
+        hear it before using it: read on a worker thread, played at the next update().
+        Not while recording. A new one replaces the one before. */
+    void audition(const juce::File& file, float gain);
+    void stopAudition();
+    static constexpr double auditionSeconds = 30.0;
 
     /** The samples instruments play: loaded (find()), loading or failed (getStatus(),
         getError()). */
@@ -648,6 +675,17 @@ private:
     SessionOptions options;
     engine::io::SourcePool sources;
     SampleCache instrumentSamples{fallbackSampleRate};
+    juce::File presetsFolder;
+    int presetsRevision = 0;
+    // What a worker read for audition(); shared, since it may outlast the session.
+    struct AuditionLoad
+    {
+        std::mutex lock;
+        int wanted = 0;
+        std::unique_ptr<engine::AuditionClip> ready;
+    };
+    std::shared_ptr<AuditionLoad> auditionLoad = std::make_shared<AuditionLoad>();
+    juce::ThreadPool auditionWorker{1};
     std::unique_ptr<engine::Arrangement> pendingArrangement; // waits for its audio
     std::unique_ptr<engine::Arrangement> playingArrangement; // a copy of the engine's, for the plan
     juce::uint32 pendingSince = 0;

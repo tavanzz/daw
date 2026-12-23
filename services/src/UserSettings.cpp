@@ -16,6 +16,8 @@ constexpr const char* midiInputsOffKey = "midiInputsOff";
 constexpr const char* appearanceKey = "appearance";
 constexpr const char* pluginWindowsKey = "pluginWindows";
 constexpr const char* lastProjectKey = "lastProject";
+constexpr const char* sampleLibraryKey = "sampleLibrary";
+constexpr const char* samplePreviewKey = "samplePreview";
 // Version 1.
 constexpr const char* latencyOffsetsKey = "latencyOffsets";
 constexpr const char* firstLaunchKey = "firstLaunch";
@@ -177,6 +179,26 @@ juce::File UserSettings::getLastProject() const
 {
     const auto path = properties->getValue(lastProjectKey);
     return juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File();
+}
+
+juce::String UserSettings::getSampleLibrary() const
+{
+    return properties->getValue(sampleLibraryKey);
+}
+
+void UserSettings::setSampleLibrary(const juce::String& json)
+{
+    properties->setValue(sampleLibraryKey, json);
+}
+
+juce::String UserSettings::getSamplePreview() const
+{
+    return properties->getValue(samplePreviewKey);
+}
+
+void UserSettings::setSamplePreview(const juce::String& json)
+{
+    properties->setValue(samplePreviewKey, json);
 }
 
 void UserSettings::setLastProject(const juce::File& project)

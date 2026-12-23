@@ -1,5 +1,7 @@
 #include "daw/ui/desktop/ArrangeView.h"
 
+#include "daw/ui/desktop/SampleBrowserPanel.h"
+
 #include "daw/controller/PluginBrowser.h"
 #include "daw/ui/desktop/ThemedLookAndFeel.h"
 
@@ -44,7 +46,7 @@ public:
 
     bool isInterestedInDragSource(const SourceDetails& details) override
     {
-        return item(details).has_value();
+        return isSample(details) || item(details).has_value();
     }
 
     void itemDragMove(const SourceDetails& details) override
@@ -61,9 +63,18 @@ public:
     void itemDropped(const SourceDetails& details) override
     {
         highlight.setVisible(false);
-        if (const auto dropped = item(details))
+        if (isSample(details))
         {
-            const auto id = controller::addFromBrowser(state.session, *dropped, targetAt(details.localPosition.y));
+            // As a file dropped from the Finder: MP3s, saving first and co-op included.
+            const auto at = lanes.getLocalPoint(this, details.localPosition);
+            const auto path = details.description.toString().fromFirstOccurrenceOf(
+                SampleBrowserPanel::dragPrefix, false, false);
+            lanes.filesDropped({path}, at.x, at.y);
+        }
+        else if (const auto dropped = item(details))
+        {
+            const auto id = controller::addFromBrowser(state.session, dropped->item, targetAt(details.localPosition.y),
+                                                       dropped->preset ? &*dropped->preset : nullptr);
             if (id != 0 && onAdded)
                 onAdded(id);
             else if (id == 0 && onRefused)
@@ -92,11 +103,16 @@ private:
         }
     };
 
-    [[nodiscard]] std::optional<controller::BrowserItem> item(const SourceDetails& details) const
+    [[nodiscard]] static bool isSample(const SourceDetails& details)
+    {
+        return details.description.toString().startsWith(SampleBrowserPanel::dragPrefix);
+    }
+
+    [[nodiscard]] std::optional<controller::DraggedItem> item(const SourceDetails& details) const
     {
         static const controller::PluginCatalogue none;
         const auto* catalogue = state.session.getPluginCatalogue();
-        return controller::browserItemFor(catalogue != nullptr ? *catalogue : none, details.description.toString());
+        return controller::draggedItemFor(catalogue != nullptr ? *catalogue : none, details.description.toString());
     }
 
     Highlight highlight;

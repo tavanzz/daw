@@ -3,6 +3,7 @@
 // plugins that are missing or kept from loading, the plugin browser, the mixer's
 // slots, and items dragged from the browser.
 
+#include "daw/controller/Presets.h"
 #include "daw/controller/PluginScanner.h"
 #include "daw/engine/plugins/PluginEffect.h"
 #include "daw/ui/desktop/AutomationLanes.h"
@@ -430,4 +431,69 @@ TEST_CASE("Automation lanes name a plugin's parameters and show their values as 
           "DAW Test Gain: " + parameter.name);
     CHECK(ui::desktop::AutomationLanes::valueText(studio.session, target, 0.25) ==
           plugin->getParameterText(0, 0.25f));
+}
+
+TEST_CASE("The browser's samples and presets pages list, drop and paint in every theme",
+          "[ui][plugins][samples]")
+{
+    PluginStudio studio;
+    const auto folder = studio.directory.file("Loops");
+    REQUIRE(folder.createDirectory().wasOk());
+    const auto loop = folder.getChildFile("Beat 120.wav");
+    juce::AudioBuffer<float> sound(2, 4800);
+    sound.clear();
+    REQUIRE(test::writeAudioFile(loop, test::AudioFileType::wav, sound, sampleRate, 16));
+    const auto presets = studio.directory.file("Presets");
+    controller::installFactoryPresets(presets);
+    studio.session.setPresetsFolder(presets);
+
+    Desktop desktop(studio.session, &studio.library);
+    auto& samples = desktop.view.getSampleBrowserForTesting();
+    samples.getLibrary().addFolder(folder);
+    REQUIRE(samples.getLibrary().waitForScan(5000));
+    REQUIRE(desktop.invoke(MainComponent::togglePluginBrowser));
+
+    auto& target = desktop.view.getArrangeViewForTesting().getDropTargetForTesting();
+    const auto lane = ui::desktop::ArrangeState::laneHeight;
+    const auto drag = [](const juce::String& description, int y) {
+        return juce::DragAndDropTarget::SourceDetails(description, nullptr, {400, y});
+    };
+
+    // A sample onto a track: a clip of it there.
+    const auto sample = ui::desktop::SampleBrowserPanel::dragPrefix + loop.getFullPathName();
+    REQUIRE(target.isInterestedInDragSource(drag(sample, lane / 2)));
+    target.itemDropped(drag(sample, lane / 2));
+    CHECK(studio.session.getProject().getTrack(0).getNumClips() == 1);
+
+    // An instrument preset below the tracks: a MIDI track with the synth.
+    const auto preset = ui::desktop::PresetBrowserPanel::dragPrefix
+                        + presets.getChildFile("synth/Pluck.micpreset").getFullPathName();
+    REQUIRE(target.isInterestedInDragSource(drag(preset, lane * 3)));
+    target.itemDropped(drag(preset, lane * 3));
+    REQUIRE(studio.session.getProject().getNumTracks() == 2);
+    CHECK(studio.session.getProject().getTrack(1).getInstrument()->getType() == "synth");
+    CHECK_FALSE(target.isInterestedInDragSource(drag("preset:/nowhere.micpreset", 0)));
+
+    auto& browser = desktop.view.getPresetBrowserForTesting();
+    for (int index = 0; index < 3; ++index)
+    {
+        REQUIRE(desktop.invoke(MainComponent::firstTheme + index));
+        const auto& id = desktop.themes.getTheme().id;
+        desktop.view.showBrowserPage(MainComponent::BrowserPage::samples);
+        samples.refresh();
+        CHECK(samples.isVisible());
+        CHECK_FALSE(desktop.view.getPluginBrowserForTesting().isVisible());
+        writeSnapshot(desktop.view, "browser-samples-" + id);
+        desktop.view.showBrowserPage(MainComponent::BrowserPage::presets);
+        CHECK(browser.isVisible());
+        CHECK(browser.getNumPresets() == 5 + index);
+        // One saved while the page is open appears at its next refresh.
+        model::EffectSettings reverb;
+        reverb.type = "reverb";
+        REQUIRE(controller::savePreset(presets, "Room " + juce::String(index), reverb).wasOk());
+        studio.session.notePresetsChanged();
+        browser.refresh();
+        CHECK(browser.getNumPresets() == 6 + index);
+        writeSnapshot(desktop.view, "browser-presets-" + id);
+    }
 }

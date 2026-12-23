@@ -1,5 +1,7 @@
 #include "daw/ui/desktop/MainComponent.h"
 
+#include "daw/controller/Presets.h"
+
 #include "daw/controller/ProjectSafety.h"
 
 #include "daw/model/FormatVersion.h"
@@ -42,6 +44,8 @@ MainComponent::MainComponent(controller::Session& sessionToShow,
     , arrangeView(sessionToShow)
     , mixerView(sessionToShow)
     , pluginBrowser(sessionToShow, libraryToUse)
+    , sampleBrowser(sessionToShow)
+    , presetBrowser(sessionToShow)
 {
     transportBar.onRecord = [this]
     {
@@ -75,6 +79,37 @@ MainComponent::MainComponent(controller::Session& sessionToShow,
         return arrangeView.getSelectedTrackTarget();
     };
     addChildComponent(pluginBrowser);
+    addChildComponent(sampleBrowser);
+    addChildComponent(presetBrowser);
+    for (const auto& [tab, page] : {std::pair{&pluginsTab, BrowserPage::plugins},
+                                    std::pair{&samplesTab, BrowserPage::samples},
+                                    std::pair{&presetsTab, BrowserPage::presets}})
+    {
+        tab->setWantsKeyboardFocus(false);
+        tab->onClick = [this, chosen = page] { showBrowserPage(chosen); };
+        addChildComponent(tab);
+    }
+    sampleBrowser.onImport = [this](const juce::File& file) {
+        importAudioFiles({file}, arrangeView.getInsertPosition(), std::nullopt);
+    };
+    presetBrowser.onUse = [this](const juce::File& file) {
+        const auto* catalogue = session.getPluginCatalogue();
+        static const controller::PluginCatalogue none;
+        const auto dragged = controller::draggedItemFor(catalogue != nullptr ? *catalogue : none,
+                                                        PresetBrowserPanel::dragPrefix + file.getFullPathName());
+        if (!dragged || !dragged->preset)
+        {
+            showError("The preset could not be loaded",
+                      "Its plugin is not installed, or the file is damaged or from a newer version.");
+            return;
+        }
+        const auto id = controller::addFromBrowser(session, dragged->item,
+                                                   pluginBrowser.targetForDoubleClick(), &*dragged->preset);
+        if (id != 0)
+            effectEditors.open(id);
+        else if (const auto problem = session.takeEditProblem(); problem.isNotEmpty())
+            showError("The preset could not be loaded", problem);
+    };
     addAndMakeVisible(statusBar);
 
     mixerSlide.setWantsFrames(false);
@@ -144,6 +179,13 @@ void MainComponent::showForReview(const juce::StringArray& what)
 void MainComponent::setAppServices(AppServices servicesToUse)
 {
     appServices = std::move(servicesToUse);
+    if (appServices.settings != nullptr)
+    {
+        const auto presets = appServices.settings->getFolder().getChildFile("Presets");
+        controller::installFactoryPresets(presets);
+        session.setPresetsFolder(presets);
+        sampleBrowser.setSettings(appServices.settings);
+    }
     if (coop != nullptr && appServices.settings != nullptr)
         coop->setFollowing(appServices.settings->getCoopPreferences().follow);
     commandManager.commandStatusChanged();
@@ -546,12 +588,28 @@ void MainComponent::resized()
     statusBar.setBounds(area.removeFromBottom(StatusBar::height));
     area.reduce(8, 8);
 
-    pluginBrowser.setVisible(browserVisible);
+    pluginBrowser.setVisible(browserVisible && browserPage == BrowserPage::plugins);
+    sampleBrowser.setVisible(browserVisible && browserPage == BrowserPage::samples);
+    presetBrowser.setVisible(browserVisible && browserPage == BrowserPage::presets);
+    for (auto* tab : {&pluginsTab, &samplesTab, &presetsTab})
+        tab->setVisible(browserVisible);
     if (browserVisible)
     {
-        pluginBrowser.setBounds(area.removeFromLeft(PluginBrowserPanel::width));
+        auto column = area.removeFromLeft(PluginBrowserPanel::width);
         area.removeFromLeft(8);
+        auto tabs = column.removeFromTop(26);
+        column.removeFromTop(4);
+        const int tabWidth = tabs.getWidth() / 3;
+        pluginsTab.setBounds(tabs.removeFromLeft(tabWidth));
+        samplesTab.setBounds(tabs.removeFromLeft(tabWidth));
+        presetsTab.setBounds(tabs);
+        pluginBrowser.setBounds(column);
+        sampleBrowser.setBounds(column);
+        presetBrowser.setBounds(column);
     }
+    pluginsTab.setToggleState(browserPage == BrowserPage::plugins, juce::dontSendNotification);
+    samplesTab.setToggleState(browserPage == BrowserPage::samples, juce::dontSendNotification);
+    presetsTab.setToggleState(browserPage == BrowserPage::presets, juce::dontSendNotification);
 
     // While it slides in or out, the lower panel (the mixer or the piano roll) takes
     // part of its height.
@@ -620,7 +678,11 @@ void MainComponent::timerCallback()
             pianoRoll.refresh();
     }
     if (browserVisible)
+    {
         pluginBrowser.refresh();
+        sampleBrowser.refresh();
+        presetBrowser.refresh();
+    }
     if (unavailableCheck > 0 && --unavailableCheck == 0)
         reportUnavailablePlugins();
 
@@ -823,6 +885,12 @@ void MainComponent::reportUnavailablePlugins()
                   (names.size() == 1 ? ", which is" : ", which are") +
                   " not installed here or could not be loaded. Their settings are kept and saved "
                   "as they are; effects pass the sound through, instruments are silent.");
+}
+
+void MainComponent::showBrowserPage(BrowserPage page)
+{
+    browserPage = page;
+    resized();
 }
 
 void MainComponent::showPluginBrowser(bool shouldShow)

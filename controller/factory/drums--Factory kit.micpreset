@@ -1,0 +1,25 @@
+{
+  "presetVersion": 1,
+  "effect": {
+    "type": "drums",
+    "parameters": {},
+    "files": {
+      "pad1": "Factory kit samples/pad1 Kick.wav",
+      "pad2": "Factory kit samples/pad2 Rim.wav",
+      "pad3": "Factory kit samples/pad3 Snare.wav",
+      "pad4": "Factory kit samples/pad4 Clap.wav",
+      "pad5": "Factory kit samples/pad5 Tight snare.wav",
+      "pad6": "Factory kit samples/pad6 Floor tom.wav",
+      "pad7": "Factory kit samples/pad7 Closed hat.wav",
+      "pad8": "Factory kit samples/pad8 Low tom.wav",
+      "pad9": "Factory kit samples/pad9 Pedal hat.wav",
+      "pad10": "Factory kit samples/pad10 Mid tom.wav",
+      "pad11": "Factory kit samples/pad11 Open hat.wav",
+      "pad12": "Factory kit samples/pad12 High mid tom.wav",
+      "pad13": "Factory kit samples/pad13 High tom.wav",
+      "pad14": "Factory kit samples/pad14 Crash.wav",
+      "pad15": "Factory kit samples/pad15 Top tom.wav",
+      "pad16": "Factory kit samples/pad16 Ride.wav"
+    }
+  }
+}

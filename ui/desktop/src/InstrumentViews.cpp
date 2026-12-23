@@ -1,5 +1,7 @@
 #include "daw/ui/desktop/InstrumentViews.h"
 
+#include "daw/ui/desktop/SampleBrowserPanel.h"
+
 #include "daw/controller/NotePreview.h"
 #include "daw/engine/fx/DrumSampler.h"
 #include "daw/engine/fx/Sampler.h"
@@ -598,6 +600,28 @@ void DrumPadsView::filesDropped(const juce::StringArray& files, int x, int y)
         session.setInstrumentFile(effectId, engine::fx::DrumSampler::slotOf(pad), file);
         ++pad;
     }
+}
+
+bool SamplerView::isInterestedInDragSource(const SourceDetails& details)
+{
+    return details.description.toString().startsWith(SampleBrowserPanel::dragPrefix);
+}
+
+void SamplerView::itemDropped(const SourceDetails& details)
+{
+    filesDropped({details.description.toString().fromFirstOccurrenceOf(SampleBrowserPanel::dragPrefix, false, false)},
+                 details.localPosition.x, details.localPosition.y);
+}
+
+bool DrumPadsView::isInterestedInDragSource(const SourceDetails& details)
+{
+    return details.description.toString().startsWith(SampleBrowserPanel::dragPrefix);
+}
+
+void DrumPadsView::itemDropped(const SourceDetails& details)
+{
+    filesDropped({details.description.toString().fromFirstOccurrenceOf(SampleBrowserPanel::dragPrefix, false, false)},
+                 details.localPosition.x, details.localPosition.y);
 }
 
 } // namespace daw::ui::desktop

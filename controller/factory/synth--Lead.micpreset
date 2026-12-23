@@ -1,0 +1,16 @@
+{
+  "presetVersion": 1,
+  "effect": {
+    "type": "synth",
+    "parameters": {
+      "osc1Wave": 3,
+      "osc1Width": 30,
+      "voiceMode": 2,
+      "glide": 60,
+      "cutoff": 3500,
+      "resonance": 35,
+      "lfoToPitch": 12,
+      "lfoRate": 5.5
+    }
+  }
+}

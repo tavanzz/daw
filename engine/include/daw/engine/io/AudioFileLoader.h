@@ -35,10 +35,13 @@ inline constexpr juce::int64 maximumAudioLength = juce::int64{1} << 28;
 /**
     Reads a whole WAV or AIFF file into memory and converts it to targetSampleRate.
 
+    maximumSeconds above 0 reads only that much of its start.
+
     Any thread except the audio thread: it reads from disk, allocates, and can take
     seconds for long files. Never throws for bad input: unreadable, damaged or
     unsupported files produce a LoadedAudioFile with an error message.
 */
-[[nodiscard]] LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate);
+[[nodiscard]] LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate,
+                                            double maximumSeconds = 0.0);
 
 } // namespace daw::engine::io

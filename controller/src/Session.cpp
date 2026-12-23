@@ -1,5 +1,7 @@
 #include "daw/controller/Session.h"
 
+#include "daw/engine/io/AudioFileLoader.h"
+
 #include "daw/engine/io/AudioFormats.h"
 #include "daw/controller/ProjectSafety.h"
 
@@ -97,6 +99,16 @@ void Session::update()
         latencyResult = std::move(result);
 
     sources.collectFinishedLoads();
+    {
+        std::unique_ptr<engine::AuditionClip> clip;
+        {
+            const std::lock_guard lock(auditionLoad->lock);
+            clip = std::move(auditionLoad->ready);
+        }
+        if (clip != nullptr)
+            engine.audition(std::move(clip));
+    }
+
     if (instrumentSamples.collectFinished())
     {
         arrangementOutOfDate = true;
@@ -2150,6 +2162,138 @@ void Session::setInstrumentFile(model::ObjectId effectId, const juce::String& ke
     }
 }
 
+void Session::audition(const juce::File& file, float gain)
+{
+    if (isRecording())
+        return;
+    int wanted = 0;
+    {
+        const std::lock_guard lock(auditionLoad->lock);
+        wanted = ++auditionLoad->wanted;
+        auditionLoad->ready.reset();
+    }
+    auditionWorker.removeAllJobs(false, 0); // one that waits is no longer wanted
+    auditionWorker.addJob([load = auditionLoad, file, gain, wanted, rate = sources.getSampleRate()] {
+        auto loaded = engine::io::loadAudioFile(file, rate, auditionSeconds);
+        if (!loaded.succeeded())
+            return;
+        auto clip = std::make_unique<engine::AuditionClip>();
+        clip->audio = std::move(loaded.audio->samples);
+        clip->sampleRate = rate;
+        clip->gain = gain;
+        const std::lock_guard lock(load->lock);
+        if (load->wanted == wanted)
+            load->ready = std::move(clip);
+    });
+}
+
+void Session::stopAudition()
+{
+    {
+        const std::lock_guard lock(auditionLoad->lock);
+        ++auditionLoad->wanted;
+        auditionLoad->ready.reset();
+    }
+    engine.stopAudition();
+}
+
+std::optional<model::EffectSettings> Session::getEffectSettings(model::ObjectId effectId) const
+{
+    const auto effect = getEffect(effectId);
+    if (!effect)
+        return std::nullopt;
+
+    model::EffectSettings settings;
+    settings.type = effect->getType();
+    settings.plugin = effect->getPlugin();
+    if (settings.plugin)
+    {
+        const auto* plugin = findPlugin(effectId);
+        if (plugin == nullptr)
+            return std::nullopt;
+        settings.state = plugin->getExtraState();
+        const auto& parameters = plugin->getDescription().parameters;
+        for (int i = 0; i < static_cast<int>(parameters.size()); ++i)
+            if (parameters[static_cast<std::size_t>(i)].automatable)
+                settings.parameters.emplace_back(parameters[static_cast<std::size_t>(i)].id,
+                                                 static_cast<double>(plugin->getParameter(i)));
+        return settings;
+    }
+
+    const auto probe = EffectInstances::makeInstance(settings.type, sources.getSampleRate(), effectBlockSize,
+                                                     false, effectInstances.getFactory());
+    if (probe == nullptr)
+        return std::nullopt;
+    for (const auto& parameter : probe->getDescription().parameters)
+        settings.parameters.emplace_back(
+            parameter.id,
+            effect->getParameter(parameter.id).value_or(static_cast<double>(parameter.defaultValue)));
+    settings.files = effect->getFiles();
+    return settings;
+}
+
+juce::Result Session::applyPreset(model::ObjectId effectId, const model::EffectSettings& settings)
+{
+    auto effect = getEffect(effectId);
+    if (!effect)
+        return juce::Result::fail("There is nothing to load it into.");
+    const auto plugin = effect->getPlugin();
+    const bool same = effect->getType() == settings.type && plugin.has_value() == settings.plugin.has_value()
+                      && (!plugin || (plugin->format == settings.plugin->format
+                                      && plugin->uniqueId == settings.plugin->uniqueId));
+    if (!same)
+        return juce::Result::fail("The preset is of something else.");
+    if (isRecording())
+        return juce::Result::fail(latencyWhileRecordingMessage);
+
+    const bool ownGesture = !inGesture;
+    if (ownGesture)
+        beginGesture("Load Preset");
+    if (!startEdit("Load Preset", scopesOfEffect(effectId)))
+    {
+        if (ownGesture)
+            endGesture();
+        return juce::Result::fail(takeEditProblem());
+    }
+
+    if (plugin)
+    {
+        // What the plugin holds now is what undo must bring back.
+        keepPluginState(*effect);
+        // First the state (the listener hands it to the plugin), then the parameters: undo
+        // takes them back the other way round, so that the old state has the last word.
+        effect->setExtraState(settings.state, &undoManager);
+        for (const auto& [id, value] : settings.parameters)
+            effect->setParameter(id, value, &undoManager);
+    }
+    else if (const auto probe = EffectInstances::makeInstance(settings.type, sources.getSampleRate(),
+                                                              effectBlockSize, false,
+                                                              effectInstances.getFactory()))
+    {
+        // Everything the effect has: what the preset does not say goes back to its default.
+        for (const auto& parameter : probe->getDescription().parameters)
+        {
+            auto value = static_cast<double>(parameter.defaultValue);
+            for (const auto& [id, chosen] : settings.parameters)
+                if (id == parameter.id)
+                    value = static_cast<double>(parameter.clamp(static_cast<float>(chosen)));
+            effect->setParameter(parameter.id, value, &undoManager);
+        }
+        for (const auto& slot : probe->getDescription().sampleSlots)
+        {
+            juce::File file;
+            for (const auto& [key, chosen] : settings.files)
+                if (key == slot)
+                    file = chosen;
+            setInstrumentFile(effectId, slot, file);
+        }
+    }
+
+    if (ownGesture)
+        endGesture();
+    return juce::Result::ok();
+}
+
 void Session::reviveEffect(model::ObjectId effectId)
 {
     effectInstances.revive(effectId);
@@ -2379,9 +2523,9 @@ void Session::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identi
     else if (tree.hasType(filesType))
         instrumentSamples.request(juce::File(tree[property].toString()));
     else if (tree.hasType(effectType) && property == data && !writingFromPlugin
-             && collaboration != nullptr && pluginInstances != nullptr)
+             && pluginInstances != nullptr)
     {
-        // Another participant's plugin state: this copy's plugin takes it.
+        // A preset, its undo or another participant's state: the plugin takes it.
         const model::Effect effect(tree);
         if (auto* plugin = pluginInstances->findPlugin(effect.getId()))
             plugin->setExtraState(effect.getExtraState());

@@ -15,6 +15,8 @@
 #include "daw/ui/desktop/PanelWindow.h"
 #include "daw/ui/desktop/PianoRoll.h"
 #include "daw/ui/desktop/PluginBrowserPanel.h"
+#include "daw/ui/desktop/PresetBrowserPanel.h"
+#include "daw/ui/desktop/SampleBrowserPanel.h"
 #include "daw/ui/desktop/StatusBar.h"
 #include "daw/ui/desktop/ThemeManager.h"
 #include "daw/ui/desktop/TransportBar.h"
@@ -179,6 +181,8 @@ public:
     [[nodiscard]] PianoRoll& getPianoRollForTesting() noexcept { return pianoRoll; }
     [[nodiscard]] EffectEditors& getEffectEditorsForTesting() noexcept { return effectEditors; }
     [[nodiscard]] PluginBrowserPanel& getPluginBrowserForTesting() noexcept { return pluginBrowser; }
+    [[nodiscard]] SampleBrowserPanel& getSampleBrowserForTesting() noexcept { return sampleBrowser; }
+    [[nodiscard]] PresetBrowserPanel& getPresetBrowserForTesting() noexcept { return presetBrowser; }
     [[nodiscard]] MixerView& getMixerForTesting() noexcept { return mixerView; }
     [[nodiscard]] StatusBar& getStatusBarForTesting() noexcept { return statusBar; }
 
@@ -198,6 +202,15 @@ public:
     // the track lanes).
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
+
+    /** The pages of the browser (B). */
+    enum class BrowserPage
+    {
+        plugins,
+        samples,
+        presets
+    };
+    void showBrowserPage(BrowserPage page);
 
 private:
     void timerCallback() override;
@@ -269,6 +282,11 @@ private:
     coop::Client::Status lastCoopStatus = coop::Client::Status::idle;
     StatusBar statusBar{session};
     PluginBrowserPanel pluginBrowser;
+    // The browser's other pages, and the buttons that choose one.
+    SampleBrowserPanel sampleBrowser;
+    PresetBrowserPanel presetBrowser;
+    juce::TextButton pluginsTab{"Plugins"}, samplesTab{"Samples"}, presetsTab{"Presets"};
+    BrowserPage browserPage = BrowserPage::plugins;
     bool browserVisible = false;
     int unavailableCheck = 0; // updates to wait before naming plugins a project lacks
     WindowPositions pluginWindows;

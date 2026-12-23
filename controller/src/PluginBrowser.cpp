@@ -1,9 +1,12 @@
 #include "daw/controller/PluginBrowser.h"
 
+#include "daw/controller/Presets.h"
+
 #include "daw/controller/Session.h"
 #include "daw/engine/fx/BuiltInEffects.h"
 
 #include <algorithm>
+#include <functional>
 
 namespace daw::controller
 {
@@ -117,8 +120,14 @@ std::optional<BrowserItem> browserItemFor(const PluginCatalogue& catalogue, cons
     return std::nullopt;
 }
 
-model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const BrowserTarget& target)
+model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const BrowserTarget& target,
+                               const model::EffectSettings* preset)
 {
+    const auto load = [&](model::ObjectId added) {
+        if (added != 0 && preset != nullptr)
+            static_cast<void>(session.applyPreset(added, *preset)); // it was just made for it
+        return added;
+    };
     const auto addEffect = [&](const ChainOwner& owner, int index) -> model::ObjectId {
         return item.plugin ? session.addPlugin(owner, *item.plugin, index)
                            : session.addEffect(owner, item.builtInType, index);
@@ -146,9 +155,20 @@ model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const 
             const auto track = session.addTrack();
             added = addEffect(ChainOwner::track(track), -1);
         }
+        load(added);
         session.endGesture();
         if (added == 0)
             session.undo();
+        return added;
+    };
+
+    // What goes into something already there, and its preset: one step.
+    const auto step = [&](const std::function<model::ObjectId()>& add) {
+        if (preset == nullptr)
+            return add();
+        session.beginGesture("Add " + item.name);
+        const auto added = load(add());
+        session.endGesture();
         return added;
     };
 
@@ -159,17 +179,56 @@ model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const 
 
     case BrowserTarget::Kind::track:
         if (item.isInstrument)
-            return isMidiTrack(target.owner.id) ? setInstrument(target.owner.id) : onNewTrack();
-        return addEffect(ChainOwner::track(target.owner.id), -1);
+        {
+            if (!isMidiTrack(target.owner.id))
+                return onNewTrack();
+            const int index = session.getProject().indexOfTrack(target.owner.id);
+            if (const auto current = session.getProject().getTrack(index).getInstrument();
+                preset != nullptr && current && session.applyPreset(current->getId(), *preset).wasOk())
+                return current->getId();
+            return step([&] { return setInstrument(target.owner.id); });
+        }
+        return step([&] { return addEffect(ChainOwner::track(target.owner.id), -1); });
 
     case BrowserTarget::Kind::chain:
         if (item.isInstrument)
             return target.owner.kind == ChainOwner::Kind::track && isMidiTrack(target.owner.id)
-                       ? setInstrument(target.owner.id)
+                       ? step([&] { return setInstrument(target.owner.id); })
                        : 0;
-        return addEffect(target.owner, target.index);
+        return step([&] { return addEffect(target.owner, target.index); });
     }
     return 0;
+}
+
+std::optional<BrowserItem> browserItemFor(const PluginCatalogue& catalogue, const model::EffectSettings& preset)
+{
+    for (auto& item : browserItems(catalogue, {}))
+    {
+        const bool matches = preset.plugin ? item.plugin && item.plugin->pluginFormatName == preset.plugin->format
+                                                 && item.plugin->uniqueId == preset.plugin->uniqueId
+                                           : !item.plugin && item.builtInType == preset.type;
+        if (matches)
+            return item;
+    }
+    return std::nullopt;
+}
+
+std::optional<DraggedItem> draggedItemFor(const PluginCatalogue& catalogue, const juce::String& dragDescription)
+{
+    if (!dragDescription.startsWith("preset:"))
+    {
+        if (auto item = browserItemFor(catalogue, dragDescription))
+            return DraggedItem{std::move(*item), std::nullopt};
+        return std::nullopt;
+    }
+    const juce::File file(dragDescription.fromFirstOccurrenceOf("preset:", false, false));
+    model::EffectSettings preset;
+    if (loadPreset(file, preset).failed())
+        return std::nullopt;
+    auto item = browserItemFor(catalogue, preset);
+    if (!item)
+        return std::nullopt;
+    return DraggedItem{std::move(*item), std::move(preset)};
 }
 
 } // namespace daw::controller

@@ -1,5 +1,7 @@
 #include "daw/ui/desktop/PluginEditorWindow.h"
 
+#include "daw/ui/desktop/PresetButton.h"
+
 #include "daw/controller/PluginCatalogue.h"
 #include "daw/engine/plugins/PluginEffect.h"
 #include "daw/ui/desktop/GenericEffectEditor.h"
@@ -44,7 +46,9 @@ public:
         : session(sessionToEdit)
         , effectId(effect)
         , loads(pluginLoads)
+        , presets(sessionToEdit, effect)
     {
+        addAndMakeVisible(presets);
         ThemedLookAndFeel::setFontRole(title, appearance::FontRole::heading);
         addAndMakeVisible(title);
         ThemedLookAndFeel::setFontRole(info, appearance::FontRole::caption);
@@ -150,6 +154,8 @@ public:
         area.removeFromTop(margin);
         auto top = area.removeFromTop(24);
         bypass.setBounds(top.removeFromRight(70));
+        top.removeFromRight(6);
+        presets.setBounds(top.removeFromRight(80));
         if (view.isVisible())
         {
             top.removeFromRight(6);
@@ -301,6 +307,7 @@ private:
     controller::Session& session;
     const model::ObjectId effectId;
     const controller::PluginLoads& loads;
+    PresetButton presets;
     std::shared_ptr<engine::plugins::PluginEffect> plugin; // outlives its editor
     controller::PluginStatus status = controller::PluginStatus::loading;
     std::unique_ptr<juce::AudioProcessorEditor> editor;

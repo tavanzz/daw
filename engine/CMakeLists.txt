@@ -6,6 +6,7 @@ add_library(daw_engine STATIC
     src/AutomationCurve.cpp
     src/AudioSource.cpp
     src/BeatGrid.cpp
+    src/Audition.cpp
     src/Engine.cpp
     src/Mixer.cpp
     src/NotePlayback.cpp

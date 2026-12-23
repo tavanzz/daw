@@ -43,7 +43,8 @@ private:
     root key, the file (Load..., Remove, or drop a file anywhere), then the controls.
 */
 class SamplerView final : public juce::Component,
-                          public juce::FileDragAndDropTarget
+                           public juce::FileDragAndDropTarget,
+                           public juce::DragAndDropTarget
 {
 public:
     SamplerView(controller::Session& session, model::ObjectId effect,
@@ -57,6 +58,9 @@ public:
     void resized() override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
+    // Samples dragged from the browser.
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
 
 private:
     class Waveform;
@@ -78,7 +82,8 @@ private:
     and the kit's.
 */
 class DrumPadsView final : public juce::Component,
-                           public juce::FileDragAndDropTarget
+                           public juce::FileDragAndDropTarget,
+                           public juce::DragAndDropTarget
 {
 public:
     DrumPadsView(controller::Session& session, model::ObjectId effect,
@@ -92,6 +97,9 @@ public:
     void resized() override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
+    // Samples dragged from the browser.
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
 
 private:
     class Pad;
