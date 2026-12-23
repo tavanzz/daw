@@ -227,6 +227,9 @@ public:
     /** Where presets are kept (empty: nowhere, the UI offers none). */
     void setPresetsFolder(const juce::File& folder) { presetsFolder = folder; }
     [[nodiscard]] const juce::File& getPresetsFolder() const noexcept { return presetsFolder; }
+    /** Views that save or delete a preset say so; those listing them watch the revision. */
+    void notePresetsChanged() noexcept { ++presetsRevision; }
+    [[nodiscard]] int getPresetsRevision() const noexcept { return presetsRevision; }
 
     /** What a preset of the effect or instrument would hold now; nothing if there is no
         such effect, or it is a plugin that is not loaded. */
@@ -673,6 +676,7 @@ private:
     engine::io::SourcePool sources;
     SampleCache instrumentSamples{fallbackSampleRate};
     juce::File presetsFolder;
+    int presetsRevision = 0;
     // What a worker read for audition(); shared, since it may outlast the session.
     struct AuditionLoad
     {

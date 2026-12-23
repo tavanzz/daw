@@ -27,6 +27,12 @@ public:
 
     /** Lists the folder again. */
     void rescan();
+    /** Lists it again if a preset was saved or deleted since. At the UI's rate. */
+    void refresh()
+    {
+        if (session.getPresetsRevision() != shownRevision)
+            rescan();
+    }
 
     /** A preset was double-clicked. */
     std::function<void(const juce::File&)> onUse;
@@ -57,6 +63,7 @@ private:
 
     controller::Session& session;
     std::vector<Item> all, items;
+    int shownRevision = 0;
     juce::TextEditor searchField;
     juce::ListBox list;
     juce::Label footer;

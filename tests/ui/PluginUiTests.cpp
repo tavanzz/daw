@@ -486,7 +486,14 @@ TEST_CASE("The browser's samples and presets pages list, drop and paint in every
         writeSnapshot(desktop.view, "browser-samples-" + id);
         desktop.view.showBrowserPage(MainComponent::BrowserPage::presets);
         CHECK(browser.isVisible());
-        CHECK(browser.getNumPresets() == 5);
+        CHECK(browser.getNumPresets() == 5 + index);
+        // One saved while the page is open appears at its next refresh.
+        model::EffectSettings reverb;
+        reverb.type = "reverb";
+        REQUIRE(controller::savePreset(presets, "Room " + juce::String(index), reverb).wasOk());
+        studio.session.notePresetsChanged();
+        browser.refresh();
+        CHECK(browser.getNumPresets() == 6 + index);
         writeSnapshot(desktop.view, "browser-presets-" + id);
     }
 }

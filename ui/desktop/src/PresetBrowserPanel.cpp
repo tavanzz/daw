@@ -42,6 +42,7 @@ void PresetBrowserPanel::visibilityChanged()
 
 void PresetBrowserPanel::rescan()
 {
+    shownRevision = session.getPresetsRevision();
     all.clear();
     const auto root = session.getPresetsFolder();
     if (root != juce::File())

@@ -55,7 +55,10 @@ void PresetButton::askName()
         self->nameWindow->setVisible(false);
         const auto settings = self->session.getEffectSettings(self->effectId);
         if (chosen == 1 && settings)
+        {
             self->report(controller::savePreset(self->session.getPresetsFolder(), name, *settings));
+            self->session.notePresetsChanged();
+        }
     }));
 }
 

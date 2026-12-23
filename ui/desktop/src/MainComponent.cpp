@@ -681,6 +681,7 @@ void MainComponent::timerCallback()
     {
         pluginBrowser.refresh();
         sampleBrowser.refresh();
+        presetBrowser.refresh();
     }
     if (unavailableCheck > 0 && --unavailableCheck == 0)
         reportUnavailablePlugins();
