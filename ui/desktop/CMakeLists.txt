@@ -30,6 +30,7 @@ add_library(daw_ui_desktop STATIC
     src/PluginBrowserPanel.cpp
     src/PresetBrowserPanel.cpp
     src/PresetButton.cpp
+    src/SidechainButton.cpp
     src/SampleBrowserPanel.cpp
     src/PluginEditorWindow.cpp
     src/PluginManagerPanel.cpp

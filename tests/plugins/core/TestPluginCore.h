@@ -13,6 +13,7 @@
 //   Notes are matched by channel and key; a note-off for a note it does not hold
 //   counts as a stray.
 // - nan: passes its input through while "fail" is below 0.5, else outputs NaN.
+// - sidechain (VST3 only): output = input + half its sidechain; gain as above.
 // - crash and hang: crash (a write through a null pointer) or never return when scanned
 //   or loaded.
 
@@ -33,7 +34,8 @@ enum class Kind
     synth,
     nan,
     crash,
-    hang
+    hang,
+    sidechain
 };
 
 inline constexpr int latencySamples = 777;
@@ -126,6 +128,7 @@ public:
         switch (kind)
         {
         case Kind::gain:
+        case Kind::sidechain: // its sidechain is added by the format's wrapper
         case Kind::crash:
         case Kind::hang:
         {

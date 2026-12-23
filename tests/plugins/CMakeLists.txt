@@ -76,6 +76,8 @@ daw_add_test_vst3(daw_test_vst3_synth synth "DAW Test Synth" VST3
     0x5D1A0003 0x4A2B4C3D 0x8E9F0A1B 0x2C3D4E03)
 daw_add_test_vst3(daw_test_vst3_nan nan "DAW Test NaN" VST3
     0x5D1A0004 0x4A2B4C3D 0x8E9F0A1B 0x2C3D4E04)
+daw_add_test_vst3(daw_test_vst3_sidechain sidechain "DAW Test Sidechain" VST3
+    0x5D1A0007 0x4A2B4C3D 0x8E9F0A1B 0x2C3D4E07)
 daw_add_test_vst3(daw_test_vst3_crash crash "DAW Test Crash" Faulty/VST3
     0x5D1A0005 0x4A2B4C3D 0x8E9F0A1B 0x2C3D4E05)
 daw_add_test_vst3(daw_test_vst3_hang hang "DAW Test Hang" Faulty/VST3

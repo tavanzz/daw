@@ -4,6 +4,7 @@
 
 #include "support/MidiArrangements.h"
 #include "support/RealtimeCheck.h"
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include "support/SimulatedDevice.h"
 #include "support/TestArrangements.h"
 #include "support/TestPlugins.h"
@@ -385,4 +386,36 @@ TEST_CASE("A plugin's state, parameters and own changes", "[engine][plugins]")
     CHECK(reports.empty());
 
     CHECK(plugin->getParameterText(0, 0.5f).isNotEmpty());
+}
+
+TEST_CASE("A plugin with a second input bus is keyed through it", "[engine][plugins][sidechain]")
+{
+    // VST3 only: output = input + half the sidechain.
+    auto plugin = makePlugin("VST3", "Sidechain");
+    CHECK(plugin->getDescription().takesSidechain);
+    CHECK_FALSE(makePlugin("VST3", "Gain")->getDescription().takesSidechain);
+
+    ProcessSetup setup;
+    setup.sampleRate = sampleRate;
+    setup.maximumBlockSize = 512;
+    plugin->prepare(setup);
+
+    std::vector<float> left(256, 0.2f), right(256, 0.2f), keyLeft(256, 0.6f), keyRight(256, 0.6f);
+    float* channels[] = {left.data(), right.data()};
+    const float* key[] = {keyLeft.data(), keyRight.data()};
+    daw::engine::fx::ProcessBlock block;
+    block.channels = channels;
+    block.numChannels = 2;
+    block.numSamples = 256;
+    block.sidechain = key;
+    CHECK(daw::test::heapOperationsDuring([&] { plugin->process(block); }) == 0);
+    CHECK_THAT(left.back(), Catch::Matchers::WithinAbs(0.5, 1e-6));
+    CHECK_THAT(right.back(), Catch::Matchers::WithinAbs(0.5, 1e-6));
+
+    // Without a key it hears its own input on the sidechain.
+    std::fill(left.begin(), left.end(), 0.2f);
+    std::fill(right.begin(), right.end(), 0.2f);
+    block.sidechain = nullptr;
+    plugin->process(block);
+    CHECK_THAT(left.back(), Catch::Matchers::WithinAbs(0.3, 1e-6));
 }

@@ -13,6 +13,7 @@
 #include "daw/ui/desktop/InstrumentViews.h"
 #include "daw/ui/desktop/PluginEditorWindow.h"
 #include "daw/ui/desktop/PresetButton.h"
+#include "daw/ui/desktop/SidechainButton.h"
 #include "daw/ui/desktop/ThemedLookAndFeel.h"
 
 #include <numeric>
@@ -41,6 +42,7 @@ public:
         : session(sessionToEdit)
         , effectId(effect)
         , presets(sessionToEdit, effect)
+        , sidechain(sessionToEdit, effect)
     {
         addAndMakeVisible(presets);
         const auto model = session.getEffect(effectId);
@@ -64,8 +66,6 @@ public:
 
         if (description.takesSidechain)
         {
-            sidechain.onClick = [this] { showSidechainMenu(); };
-            sidechain.setWantsKeyboardFocus(false);
             addAndMakeVisible(sidechain);
         }
 
@@ -125,11 +125,7 @@ public:
             window->setName(name);
         bypass.setToggleState(model->isBypassed(), juce::dontSendNotification);
         if (description.takesSidechain)
-        {
-            const int key = session.getProject().indexOfTrack(model->getSidechain());
-            sidechain.setButtonText("Sidechain: " + (key >= 0 ? session.getProject().getTrack(key).getName()
-                                                              : juce::String("none")));
-        }
+            sidechain.refresh();
 
         const auto instance = session.getEffectInstance(effectId);
         const bool failed = instance != nullptr && instance->hasFailed();
@@ -223,34 +219,6 @@ private:
         return height;
     }
 
-    void showSidechainMenu()
-    {
-        const auto effect = session.getEffect(effectId);
-        if (!effect)
-            return;
-        const auto current = effect->getSidechain();
-        const auto& project = session.getProject();
-
-        juce::PopupMenu menu;
-        menu.addItem(1, "None", true, current == 0);
-        menu.addSeparator();
-        std::vector<model::ObjectId> tracks;
-        for (int t = 0; t < project.getNumTracks(); ++t)
-        {
-            const auto track = project.getTrack(t);
-            tracks.push_back(track.getId());
-            menu.addItem(t + 2, track.getName(), session.canSidechain(effectId, track.getId()),
-                         current == track.getId());
-        }
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sidechain),
-                           [this, tracks](int choice) {
-                               if (choice == 1)
-                                   session.setSidechain(effectId, 0);
-                               else if (choice > 1 && static_cast<std::size_t>(choice - 2) < tracks.size())
-                                   session.setSidechain(effectId, tracks[static_cast<std::size_t>(choice - 2)]);
-                           });
-    }
-
     // The equaliser shows the controls of one band (and the output) at a time.
     void showBand(int band)
     {
@@ -275,7 +243,7 @@ private:
     juce::TextButton bypass{"Bypass"};
     juce::TextButton reactivate{"Reactivate"};
     juce::Label warning;
-    juce::TextButton sidechain;
+    SidechainButton sidechain;
     std::unique_ptr<EqualiserView> equaliser;
     std::unique_ptr<CompressorView> dynamics;
     std::unique_ptr<GenericEffectEditor> controls;

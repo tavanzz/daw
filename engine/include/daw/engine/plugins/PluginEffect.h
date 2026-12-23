@@ -152,7 +152,8 @@ private:
     PluginEffect(std::unique_ptr<juce::AudioPluginInstance> pluginToHost, PluginLayout chosenLayout);
 
     void runPlugin(float* const* channels, int numChannels, int start, int end, bool lastPiece,
-                   midi::EventSpan events, std::size_t& nextEvent) noexcept;
+                   midi::EventSpan events, std::size_t& nextEvent,
+                   const float* const* sidechain) noexcept;
     void addMidi(const midi::Event& event, int offset) noexcept;
     void sendAutomation(const fx::ProcessBlock& block, int sample) noexcept;
 

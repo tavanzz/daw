@@ -55,6 +55,7 @@ PluginEffect::PluginEffect(std::unique_ptr<juce::AudioPluginInstance> pluginToHo
     (pluginDescription.name + " (" + pluginDescription.pluginFormatName + ")")
         .copyToUTF8(crashName.data(), crashName.size());
     description.isInstrument = instrument;
+    description.takesSidechain = layout.sidechain > 0;
 
     parameters = plugin->getParameters();
     watches = std::make_unique<ParameterWatch[]>(static_cast<std::size_t>(parameters.size()));
@@ -105,14 +106,15 @@ void PluginEffect::prepare(const fx::ProcessSetup& setup)
     plugin->setRateAndBufferSizeDetails(sampleRate, maximumBlockSize);
     plugin->prepareToPlay(sampleRate, maximumBlockSize);
     prepared = true;
-    scratch.setSize(2, maximumBlockSize);
+    scratch.setSize(4, maximumBlockSize); // at most two main and two sidechain channels
 
     // Some formats know a plugin's latency only once it has run (LV2's latency port):
     // one short block of silence, here, before any audio thread uses the plugin.
     {
         scratch.clear();
-        float* pointers[] = {scratch.getWritePointer(0), scratch.getWritePointer(1)};
-        juce::AudioBuffer<float> silence(pointers, std::max({1, layout.inputs, layout.outputs}),
+        float* pointers[] = {scratch.getWritePointer(0), scratch.getWritePointer(1),
+                             scratch.getWritePointer(2), scratch.getWritePointer(3)};
+        juce::AudioBuffer<float> silence(pointers, std::max({1, layout.inputs + layout.sidechain, layout.outputs}),
                                          std::min(maximumBlockSize, 64));
         juce::MidiBuffer none;
         plugin->processBlock(silence, none);
@@ -400,7 +402,8 @@ void PluginEffect::process(const fx::ProcessBlock& block) noexcept
         if (automated)
             sendAutomation(block, start);
         playHead.time.position = block.time.position + (block.time.playing ? start : 0);
-        runPlugin(block.channels, block.numChannels, start, end, end == numSamples, block.events, nextEvent);
+        runPlugin(block.channels, block.numChannels, start, end, end == numSamples, block.events, nextEvent,
+                  block.sidechain);
         start = end;
     }
 
@@ -417,7 +420,8 @@ void PluginEffect::process(const fx::ProcessBlock& block) noexcept
 }
 
 void PluginEffect::runPlugin(float* const* channels, int numChannels, int start, int end, bool lastPiece,
-                             midi::EventSpan events, std::size_t& nextEvent) noexcept
+                             midi::EventSpan events, std::size_t& nextEvent,
+                             const float* const* sidechain) noexcept
 {
     const int length = end - start;
     midiBuffer.clear();
@@ -453,7 +457,7 @@ void PluginEffect::runPlugin(float* const* channels, int numChannels, int start,
     float* right = numChannels > 1 ? channels[1] + start : left;
 
     // Straight on the track's channels: an effect in stereo.
-    if (!instrument && layout.inputs == 2 && layout.outputs == 2)
+    if (!instrument && layout.inputs == 2 && layout.outputs == 2 && layout.sidechain == 0)
     {
         float* direct[] = {left, right};
         juce::AudioBuffer<float> buffer(direct, 2, length);
@@ -464,13 +468,18 @@ void PluginEffect::runPlugin(float* const* channels, int numChannels, int start,
 
     // Otherwise through the scratch: (L + R) / 2 into a mono input, silence into an
     // instrument; a mono output to both sides; an instrument adds its sound.
-    const int pluginChannels = std::max({1, layout.inputs, layout.outputs});
+    const int pluginChannels = std::max({1, layout.inputs + layout.sidechain, layout.outputs});
     float* const first = scratch.getWritePointer(0);
     float* const second = scratch.getWritePointer(1);
     if (instrument)
     {
         juce::FloatVectorOperations::clear(first, length);
         juce::FloatVectorOperations::clear(second, length);
+    }
+    else if (layout.inputs == 2)
+    {
+        juce::FloatVectorOperations::copy(first, left, length);
+        juce::FloatVectorOperations::copy(second, right, length);
     }
     else
     {
@@ -479,7 +488,25 @@ void PluginEffect::runPlugin(float* const* channels, int numChannels, int start,
         juce::FloatVectorOperations::clear(second, length);
     }
 
-    float* pointers[] = {first, second};
+    float* pointers[] = {first, second, scratch.getWritePointer(2), scratch.getWritePointer(3)};
+    if (layout.sidechain > 0)
+    {
+        // The sidechain's channels come after the main ones. Without a key the plugin
+        // hears its own input there, as if it had no sidechain.
+        const float* keyLeft = sidechain != nullptr ? sidechain[0] + start : left;
+        const float* keyRight = sidechain != nullptr ? sidechain[1] + start : right;
+        float* const toLeft = pointers[layout.inputs];
+        if (layout.sidechain == 2)
+        {
+            juce::FloatVectorOperations::copy(toLeft, keyLeft, length);
+            juce::FloatVectorOperations::copy(pointers[layout.inputs + 1], keyRight, length);
+        }
+        else
+        {
+            for (int i = 0; i < length; ++i)
+                toLeft[i] = (keyLeft[i] + keyRight[i]) * 0.5f;
+        }
+    }
     juce::AudioBuffer<float> buffer(pointers, pluginChannels, length);
     {
         const rt::ForeignCode foreign;

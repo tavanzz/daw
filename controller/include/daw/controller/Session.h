@@ -330,6 +330,8 @@ public:
     void setBusSoloed(model::ObjectId busId, bool soloed); ///< a group's; personal
     /** The group a track goes into, or 0 for the master. */
     void setTrackOutput(model::ObjectId trackId, model::ObjectId groupId);
+    /** Whether the effect listens to a sidechain (the compressor, plugins with one). */
+    [[nodiscard]] bool takesSidechain(model::ObjectId effectId) const;
     /** Whether the track can key the effect: the effect takes a sidechain, and it would
         not close a circle. */
     [[nodiscard]] bool canSidechain(model::ObjectId effectId, model::ObjectId keyTrackId) const;

@@ -2413,16 +2413,27 @@ void Session::setTrackOutput(model::ObjectId trackId, model::ObjectId groupId)
     track->setOutput(groupId, &undoManager);
 }
 
+bool Session::takesSidechain(model::ObjectId effectId) const
+{
+    // A plugin says so only once loaded.
+    if (const auto instance = effectInstances.find(effectId))
+        return instance->getDescription().takesSidechain;
+    const auto effect = getEffect(effectId);
+    if (!effect)
+        return false;
+    const auto probe = EffectInstances::makeInstance(effect->getType(), sources.getSampleRate(),
+                                                     effectBlockSize, false,
+                                                     effectInstances.getFactory());
+    return probe != nullptr && probe->getDescription().takesSidechain;
+}
+
 bool Session::canSidechain(model::ObjectId effectId, model::ObjectId keyTrackId) const
 {
     const auto location = findEffect(effectId);
     const auto effect = getEffect(effectId);
     if (!location || !effect || project.indexOfTrack(keyTrackId) < 0)
         return false;
-    const auto probe = EffectInstances::makeInstance(effect->getType(), sources.getSampleRate(),
-                                                     effectBlockSize, false,
-                                                     effectInstances.getFactory());
-    if (probe == nullptr || !probe->getDescription().takesSidechain)
+    if (!takesSidechain(effectId))
         return false;
     if (location->owner.kind != ChainOwner::Kind::track)
         return true; // buses and the master key nothing

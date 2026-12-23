@@ -104,19 +104,23 @@ public:
     int32 PLUGIN_API getBusCount(MediaType type, BusDirection direction) override
     {
         if (type == kAudio)
+        {
+            if (direction == kInput && kind == core::Kind::sidechain)
+                return 2;
             return direction == kOutput || !core::isInstrument(kind) ? 1 : 0;
+        }
         return direction == kInput && core::isInstrument(kind) ? 1 : 0;
     }
     tresult PLUGIN_API getBusInfo(MediaType type, BusDirection direction, int32 index, BusInfo& bus) override
     {
-        if (index != 0 || getBusCount(type, direction) == 0)
+        if (index < 0 || index >= getBusCount(type, direction))
             return kInvalidArgument;
         bus.mediaType = type;
         bus.direction = direction;
         bus.channelCount = type == kAudio ? 2 : 16;
         copyName(bus.name, type == kAudio ? (direction == kInput ? "Input" : "Output") : "MIDI");
-        bus.busType = kMain;
-        bus.flags = BusInfo::kDefaultActive;
+        bus.busType = index == 0 ? kMain : kAux;
+        bus.flags = index == 0 ? BusInfo::kDefaultActive : 0;
         return kResultOk;
     }
     tresult PLUGIN_API getRoutingInfo(RoutingInfo&, RoutingInfo&) override { return kNotImplemented; }
@@ -153,16 +157,17 @@ public:
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* inputs, int32 numInputs,
                                           SpeakerArrangement* outputs, int32 numOutputs) override
     {
-        const int32 expectedInputs = core::isInstrument(kind) ? 0 : 1;
+        const int32 expectedInputs = getBusCount(kAudio, kInput);
         if (numInputs != expectedInputs || numOutputs != 1 || outputs[0] != SpeakerArr::kStereo ||
-            (numInputs == 1 && inputs[0] != SpeakerArr::kStereo))
+            (numInputs >= 1 && inputs[0] != SpeakerArr::kStereo) ||
+            (numInputs == 2 && inputs[1] != SpeakerArr::kStereo && inputs[1] != SpeakerArr::kEmpty))
             return kResultFalse;
         return kResultOk;
     }
     tresult PLUGIN_API getBusArrangement(BusDirection direction, int32 index,
                                          SpeakerArrangement& arrangement) override
     {
-        if (index != 0 || getBusCount(kAudio, direction) == 0)
+        if (index < 0 || index >= getBusCount(kAudio, direction))
             return kInvalidArgument;
         arrangement = SpeakerArr::kStereo;
         return kResultOk;
@@ -207,6 +212,15 @@ public:
                     std::memcpy(right, data.inputs[0].channelBuffers32[1], sizeof(float) * static_cast<std::size_t>(data.numSamples));
             }
         }
+
+        // The sidechain, added before the gain.
+        if (kind == core::Kind::sidechain && left != nullptr && data.numInputs > 1 &&
+            data.inputs[1].numChannels >= 2)
+            for (int32 i = 0; i < data.numSamples; ++i)
+            {
+                left[i] += 0.5f * data.inputs[1].channelBuffers32[0][i];
+                right[i] += 0.5f * data.inputs[1].channelBuffers32[1][i];
+            }
 
         int32 done = 0;
         while (true)
