@@ -1409,6 +1409,12 @@ Modules with one-way dependencies:
   sending to it, with `ArrangementTrack::toMix` off. Each render starts effects and
   plugins afresh (`EffectInstance::restart()`).
 
+- MP3 export (Phase 10): the `lame` program next to the app (`cmake/Lame.cmake`: LAME 4.1
+  from its sources, our `config.h`; LGPL, never linked) encodes a temporary float WAV
+  (`engine/io/Mp3Encoder`), at a constant 128 to 320 kbit/s, 44.1 or 48 kHz. Its licence
+  ships in `Licences/LAME/`, its source archive with every release; without the program
+  the choice is greyed out.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2562,7 +2568,7 @@ reverse, consolidate, loop recording.
 - [x] 8. MP3 and FLAC import
 - [x] 9. FLAC export
 - [x] 10. Stem export
-- [ ] 11. MP3 export
+- [x] 11. MP3 export
 - [ ] 12. UI tests in every theme, documents, listening tests, version 0.10.0
 
 Phase 10 decisions (agreed before starting):

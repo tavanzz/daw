@@ -455,3 +455,52 @@ TEST_CASE("Stems add up to the mix, and FLAC holds what WAV does", "[controller]
         for (int i = 0; i < wav.getNumSamples(); ++i)
             REQUIRE(wav.getSample(channel, i) == flac.getSample(channel, i));
 }
+
+TEST_CASE("An MP3 export is the mix, encoded by the lame program", "[controller][export]")
+{
+    TemporaryDirectory directory;
+    const auto file = directory.file("tone.wav");
+    juce::AudioBuffer<float> samples(2, 48000);
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < samples.getNumSamples(); ++i)
+            samples.setSample(channel, i,
+                              0.5f * std::sin(static_cast<float>(i) * 440.0f * 6.2831853f / 48000.0f));
+    REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate, 32,
+                                      true));
+
+    Fixture fixture;
+    fixture.session.importAudio({file}, 0);
+    REQUIRE(fixture.session.waitForLoads(30000));
+
+    daw::controller::ExportSettings settings;
+    settings.format = daw::controller::ExportSettings::Format::mp3;
+    settings.file = directory.file("Song with spaces.mp3");
+    settings.sampleRate = sampleRate;
+    settings.includeTail = false;
+    settings.mp3Encoder = juce::File(DAW_LAME);
+    REQUIRE(daw::controller::ExportJob(fixture.session, settings).run().result.wasOk());
+
+    // 320 kbit/s for a second, and it decodes back to the tone.
+    CHECK(std::abs(settings.file.getSize() - 40000) < 3000);
+    const auto loaded = daw::engine::io::loadAudioFile(settings.file, sampleRate);
+    REQUIRE(loaded.succeeded());
+    CHECK(loaded.audio->samples.getNumSamples() >= 48000);
+    CHECK(std::abs(loaded.audio->samples.getRMSLevel(0, 12000, 24000) - 0.5f * 0.70710678f) < 0.01f);
+
+    settings.sampleRate = 96000.0;
+    CHECK(daw::controller::ExportJob(fixture.session, settings).run().result.failed());
+
+    // Cancelled while encoding or rendering: the file there stays as it was.
+    settings.sampleRate = sampleRate;
+    const auto before = settings.file.getSize();
+    const auto cancelled =
+        daw::controller::ExportJob(fixture.session, settings).run([](double) { return false; });
+    CHECK(cancelled.cancelled);
+    CHECK(settings.file.getSize() == before);
+
+    settings.mp3Encoder = directory.file("no-such-program");
+    CHECK(daw::controller::ExportJob(fixture.session, settings)
+              .run()
+              .result.getErrorMessage()
+              .contains("no MP3 encoder"));
+}

@@ -27,6 +27,17 @@ funding stays under US$20,000 in twelve months; above that a paid JUCE licence (
 Pro) is needed. Because JUCE is not used under the AGPLv3, nothing under the GPL, AGPL
 or LGPL is linked into the app (the JUCE 9 EULA, section 2.3).
 
+## Programs shipped next to the app
+
+| Component | Version | Licence | Used for |
+|-----------|---------|---------|----------|
+| [LAME](https://lame.sourceforge.io) | 4.1 | LGPL 2.0 or later | the `lame` program, which encodes MP3 exports |
+
+`lame` is a program of its own, built from the unchanged sources with our configuration
+(`cmake/Lame.cmake`, `cmake/lame/config.h`); the app runs it and links none of it, so it
+can be replaced by another build. Its licence travels with the app in `Licences/LAME/`
+and its source archive is attached to every release.
+
 ## Packaging tools and what they put in the installers
 
 | Component | Version | Licence | Where |

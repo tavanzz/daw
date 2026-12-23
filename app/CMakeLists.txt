@@ -54,6 +54,14 @@ add_custom_command(TARGET daw_app POST_BUILD
         "$<TARGET_FILE_DIR:daw_app>/$<TARGET_FILE_NAME:daw_plugin_scanner>"
     VERBATIM)
 
+# The MP3 encoder, a program of its own next to the app's executable (cmake/Lame.cmake).
+include(Lame)
+add_dependencies(daw_app daw_lame)
+add_custom_command(TARGET daw_app POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:daw_lame>"
+        "$<TARGET_FILE_DIR:daw_app>/$<TARGET_FILE_NAME:daw_lame>"
+    VERBATIM)
+
 # The licences of what the app contains travel with it: the app's own (LICENSE.txt), the
 # fonts' (the SIL Open Font License asks for it), those of the plugin SDKs JUCE compiles
 # in, of Monocypher, of Mbed TLS and of sentry-native with its vendored parts (MIT, ISC,
@@ -65,6 +73,8 @@ foreach(family IN ITEMS ChakraPetch IBMPlexMono JetBrainsMono Michroma Rajdhani 
     list(APPEND licences "${family}|${PROJECT_SOURCE_DIR}/appearance/fonts/${family}/OFL.txt")
 endforeach()
 list(APPEND licences "FLAC|${juce_SOURCE_DIR}/modules/juce_audio_formats/codecs/flac/Flac Licence.txt")
+list(APPEND licences "LAME|${lame_SOURCE_DIR}/COPYING")
+list(APPEND licences "LAME|${lame_SOURCE_DIR}/LICENSE")
 list(APPEND licences "VST3_SDK|${format_types}/VST3_SDK/LICENSE.txt")
 list(APPEND licences "Monocypher|${monocypher_SOURCE_DIR}/LICENCE.md")
 list(APPEND licences "sentry-native|${sentry_SOURCE_DIR}/LICENSE")

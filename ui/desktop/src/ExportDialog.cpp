@@ -12,10 +12,15 @@ namespace
 
 // The format box's ids are the bit depth, plus this for FLAC.
 constexpr int flacIds = 100;
+// And MP3s' are the bit rate plus this.
+constexpr int mp3Ids = 1000;
 
 juce::String extensionFor(const controller::ExportSettings& settings)
 {
-    return settings.format == controller::ExportSettings::Format::flac ? ".flac" : ".wav";
+    using Format = controller::ExportSettings::Format;
+    if (settings.format == Format::mp3)
+        return ".mp3";
+    return settings.format == Format::flac ? ".flac" : ".wav";
 }
 
 // Runs an export on its own thread behind a progress window, then reports.
@@ -57,9 +62,11 @@ public:
         else
         {
             const double seconds = static_cast<double>(result.samplesWritten) / settings.sampleRate;
-            const auto format = settings.bitsPerSample == 32
-                                    ? juce::String("32-bit float")
-                                    : juce::String(settings.bitsPerSample) + "-bit";
+            const auto format =
+                settings.format == controller::ExportSettings::Format::mp3
+                    ? "MP3 " + juce::String(settings.mp3Bitrate) + " kbit/s"
+                : settings.bitsPerSample == 32 ? juce::String("32-bit float")
+                                               : juce::String(settings.bitsPerSample) + "-bit";
             const auto peak = result.peak > 0.0f
                                   ? juce::String(20.0 * std::log10(result.peak), 1) + " dBFS"
                                   : juce::String("silence");
@@ -126,9 +133,21 @@ ExportDialog::ExportDialog(controller::Session& sessionToExport)
     bitsBox.addItem("WAV 32-bit float", 32);
     bitsBox.addItem("FLAC 16-bit", flacIds + 16);
     bitsBox.addItem("FLAC 24-bit", flacIds + 24);
+    const bool encoder = engine::io::defaultMp3Encoder().existsAsFile();
+    for (const int rate : engine::io::mp3Bitrates)
+    {
+        bitsBox.addItem("MP3 " + juce::String(rate) + " kbit/s", mp3Ids + rate);
+        bitsBox.setItemEnabled(mp3Ids + rate, encoder);
+    }
     bitsBox.setSelectedId(24, juce::dontSendNotification);
     bitsBox.onChange = [this] {
-        const bool sixteen = bitsBox.getSelectedId() % flacIds == 16;
+        const bool mp3 = bitsBox.getSelectedId() > mp3Ids;
+        // MP3 files hold 44.1 and 48 kHz only.
+        for (int item = 3; item <= static_cast<int>(std::size(controller::exportSampleRates)); ++item)
+            rateBox.setItemEnabled(item, !mp3);
+        if (mp3 && rateBox.getSelectedId() > 2)
+            rateBox.setSelectedId(2, juce::dontSendNotification);
+        const bool sixteen = !mp3 && bitsBox.getSelectedId() % flacIds == 16;
         ditherButton.setEnabled(sixteen);
         ditherButton.setToggleState(sixteen, juce::dontSendNotification);
     };
@@ -179,7 +198,13 @@ controller::ExportSettings ExportDialog::chosenSettings() const
     settings.range = rangeBox.getSelectedId() == 2 ? Range::loopRegion : Range::wholeProject;
     settings.sampleRate = controller::exportSampleRates[rateBox.getSelectedId() - 1];
     settings.bitsPerSample = bitsBox.getSelectedId() % flacIds;
-    if (bitsBox.getSelectedId() > flacIds)
+    if (bitsBox.getSelectedId() > mp3Ids)
+    {
+        settings.format = controller::ExportSettings::Format::mp3;
+        settings.mp3Bitrate = bitsBox.getSelectedId() - mp3Ids;
+        settings.bitsPerSample = 32;
+    }
+    else if (bitsBox.getSelectedId() > flacIds)
         settings.format = controller::ExportSettings::Format::flac;
     settings.stems = stemsButton.getToggleState();
     settings.dither = settings.bitsPerSample == 16 && ditherButton.getToggleState();

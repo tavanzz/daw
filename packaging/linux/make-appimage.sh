@@ -38,7 +38,7 @@ fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runti
 appdir="$(mktemp -d)/$name.AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/mime/packages" \
     "$appdir/usr/share/icons/hicolor/512x512/apps"
-cp "$source_dir/$name" "$source_dir/$name Plugin Scanner" "$appdir/usr/bin/"
+cp "$source_dir/$name" "$source_dir/$name Plugin Scanner" "$source_dir/lame" "$appdir/usr/bin/"
 cp -R "$source_dir/Licences" "$appdir/usr/bin/Licences"
 cp "$here/$id.desktop" "$appdir/usr/share/applications/"
 cp "$here/$id.xml" "$appdir/usr/share/mime/packages/"
@@ -74,6 +74,7 @@ PY
 # Libraries: linuxdeploy copies what ldd finds, minus its list of system libraries.
 APPIMAGE_EXTRACT_AND_RUN=1 "$tools/linuxdeploy-x86_64.AppImage" --appdir "$appdir" \
     --executable "$appdir/usr/bin/$name" --executable "$appdir/usr/bin/$name Plugin Scanner" \
+    --executable "$appdir/usr/bin/lame" \
     --desktop-file "$appdir/usr/share/applications/$id.desktop" \
     --icon-file "$appdir/usr/share/icons/hicolor/512x512/apps/$id.png"
 

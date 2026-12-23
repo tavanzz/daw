@@ -17,9 +17,56 @@ ExportJob::ExportJob(const Session& session, ExportSettings settingsToUse)
     missingPlugins = std::move(exportPlugins.missing);
 }
 
+juce::String ExportJob::extension() const
+{
+    switch (settings.format)
+    {
+    case ExportSettings::Format::flac:
+        return ".flac";
+    case ExportSettings::Format::mp3:
+        return ".mp3";
+    case ExportSettings::Format::wav:
+        break;
+    }
+    return ".wav";
+}
+
+engine::io::BounceResult ExportJob::write(const engine::Arrangement& arrangement,
+                                          const engine::io::BounceSettings& bounce,
+                                          const std::function<bool(double)>& keepGoing) const
+{
+    if (settings.format != ExportSettings::Format::mp3)
+        return engine::io::bounceToWav(arrangement, bounce, keepGoing);
+
+    const juce::TemporaryFile wav(".wav");
+    auto whole = bounce;
+    whole.file = wav.getFile();
+    whole.bitsPerSample = 32;
+    whole.dither = false;
+    auto outcome = engine::io::bounceToWav(arrangement, whole, keepGoing);
+    if (outcome.cancelled || outcome.result.failed())
+        return outcome;
+
+    const auto encoder = settings.mp3Encoder != juce::File() ? settings.mp3Encoder
+                                                             : engine::io::defaultMp3Encoder();
+    const auto encoded = engine::io::encodeMp3(
+        encoder, wav.getFile(), bounce.file, settings.mp3Bitrate,
+        [&keepGoing] { return !keepGoing || keepGoing(1.0); });
+    outcome.result = encoded.result;
+    outcome.cancelled = encoded.cancelled;
+    return outcome;
+}
+
 engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepGoing)
 {
     const model::Project project(projectState);
+
+    if (settings.format == ExportSettings::Format::mp3 && settings.sampleRate > 48000.0)
+    {
+        engine::io::BounceResult refused;
+        refused.result = juce::Result::fail("MP3 files are exported at 44.1 or 48 kHz.");
+        return refused;
+    }
 
     // Its own streams, at the export's rate: the session's belong to the audio thread,
     // which never waits for the disk; this thread may, so it reads what it needs as
@@ -117,7 +164,7 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
     if (!settings.stems)
     {
         writtenTo = settings.file;
-        return engine::io::bounceToWav(*arrangement, bounce, keepGoing);
+        return write(*arrangement, bounce, keepGoing);
     }
 
     // The mix first, thrown away: its length, tail included, is every stem's.
@@ -208,8 +255,8 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
         bounce.file = folder.getChildFile(
             juce::File::createLegalFileName(juce::String(number).paddedLeft('0', 2) + " "
                                             + stem.name)
-            + (settings.format == ExportSettings::Format::flac ? ".flac" : ".wav"));
-        const auto written = engine::io::bounceToWav(*one, bounce, [&](double progress) {
+            + extension());
+        const auto written = write(*one, bounce, [&](double progress) {
             return !keepGoing
                    || keepGoing((number - 1 + progress) / static_cast<double>(stems.size()));
         });

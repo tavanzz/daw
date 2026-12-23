@@ -12,7 +12,7 @@ namespace daw::ui::desktop
 
 /**
     The export dialog: range (whole project or loop region), sample rate, format
-    (WAV or FLAC), dither and stems. Export asks for the file, then writes it on a background thread with
+    (WAV, FLAC or MP3), dither and stems. Export asks for the file, then writes it on a background thread with
     a cancellable progress window, and reports the result (warning if the mix went
     over 0 dBFS).
 */

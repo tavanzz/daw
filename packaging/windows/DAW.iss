@@ -76,6 +76,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\{#AppName} Plugin Scanner.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\lame.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; DestName: "{#PreviousExe}"; Flags: ignoreversion; Check: UpdatingPreviousName
 Source: "{#SourceDir}\Licences\*"; DestDir: "{app}\Licences"; Flags: ignoreversion recursesubdirs createallsubdirs
 

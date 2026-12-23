@@ -317,7 +317,8 @@ def install_previous(installer: pathlib.Path, work: pathlib.Path):
         subprocess.run([str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER",
                         f"/DIR={target}"], check=True)
         programs = [program for program in target.glob("*.exe")
-                    if not program.name.startswith("unins") and "Plugin Scanner" not in program.name]
+                    if not program.name.startswith("unins") and "Plugin Scanner" not in program.name
+                    and program.stem != "lame"]
         return programs[0], target
     installed = folder / installer.name
     shutil.copy2(installer, installed)
