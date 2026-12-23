@@ -2802,8 +2802,8 @@ Stretch (MIT, with its Signalsmith Linear, MIT). Out of scope: tempo or beat det
 clips following later tempo changes on their own, warp markers, pitch shifting, stretching
 MIDI (its notes already follow the grid when edited), stretching in the samplers.
 
-- [ ] 0. Plan (this list) and draft pull request
-- [ ] 1. The library in the build, licences; an offline stretch of a file (exact length,
+- [x] 0. Plan (this list) and draft pull request
+- [x] 1. The library in the build, licences; an offline stretch of a file (exact length,
       deterministic, first sample in place)
 - [ ] 2. Model: a clip's stretch, project format 10, network protocol 5
 - [ ] 3. Controller: the cache of stretched files, rendered on a worker thread; the

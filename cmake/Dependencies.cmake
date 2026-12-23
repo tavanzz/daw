@@ -132,6 +132,24 @@ if(DAW_SERVER_ONLY)
     return()
 endif()
 
+# Time stretching (MIT): header only. Their own build file would clone Linear from git, so
+# only the sources are fetched (SOURCE_SUBDIR names a folder that does not exist).
+FetchContent_Declare(signalsmith_stretch
+    URL https://github.com/Signalsmith-Audio/signalsmith-stretch/archive/refs/tags/1.4.0.tar.gz
+    URL_HASH SHA256=077235709ecf2a358545e3ca7bdf32859f70f5c9afb4493e078bd753c9aff284
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+    SOURCE_SUBDIR headers-only)
+FetchContent_Declare(signalsmith_linear
+    URL https://github.com/Signalsmith-Audio/linear/archive/refs/tags/0.6.4.tar.gz
+    URL_HASH SHA256=2cb10d84b96c626255ab46c4aa4c80f64ae532be487063cff6a08903c1445a56
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+    SOURCE_SUBDIR headers-only)
+FetchContent_MakeAvailable(signalsmith_stretch signalsmith_linear)
+add_library(daw_signalsmith INTERFACE)
+target_include_directories(daw_signalsmith SYSTEM INTERFACE
+    "${signalsmith_stretch_SOURCE_DIR}/include"
+    "${signalsmith_linear_SOURCE_DIR}/include")
+
 add_library(daw_monocypher STATIC
     "${monocypher_SOURCE_DIR}/src/monocypher.c"
     "${monocypher_SOURCE_DIR}/src/optional/monocypher-ed25519.c")

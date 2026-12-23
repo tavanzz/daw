@@ -32,6 +32,7 @@ add_library(daw_engine STATIC
     src/dsp/WaveformPeaks.cpp
     src/io/AudioFormats.cpp
     src/io/Mp3Encoder.cpp
+    src/io/Stretch.cpp
     src/fx/BuiltInEffects.cpp
     src/fx/Compressor.cpp
     src/fx/Delay.cpp
@@ -73,4 +74,5 @@ endif()
 target_include_directories(daw_engine PUBLIC include PRIVATE src)
 target_compile_features(daw_engine PUBLIC cxx_std_20)
 target_link_libraries(daw_engine PUBLIC daw::juce)
+target_link_libraries(daw_engine PRIVATE daw_signalsmith)
 daw_enable_warnings(daw_engine)
