@@ -121,6 +121,11 @@ effects, fader, mute and solo; the compressor, and plugins that have a sidechain
 can be keyed by another track. Projects are format 9 and co-op speaks protocol 4:
 everyone in a session needs the same version and the server must be updated too.
 
+Phase 14 (v0.14.0): automation recording and MIDI learn. With Write on Touch or Latch,
+moving a control while the song plays records it as automation. The knobs and buttons of a
+MIDI controller can be assigned to the mixer, to effect parameters and to the transport.
+Projects and co-op are unchanged from 0.13.
+
 ## Building
 
 ### Requirements
