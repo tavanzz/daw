@@ -1,6 +1,7 @@
 #pragma once
 
 #include "daw/controller/ArrangementBuilder.h"
+#include "daw/controller/AutomationEditing.h"
 #include "daw/controller/ChainOwner.h"
 #include "daw/controller/Collaboration.h"
 #include "daw/controller/ClipEditing.h"
@@ -356,6 +357,20 @@ public:
                                int index);
     /** Removes the lane with all its points. */
     void clearAutomation(const ChainOwner& owner, const model::AutomationTarget& target);
+
+    // Writing automation: with it on, the setters of volumes, pans, send levels and
+    // effect parameters, called while the song plays, write the target's lane instead of
+    // its own value. Personal and not saved; off in a new session.
+    void setAutomationWrite(AutomationWrite write);
+    [[nodiscard]] AutomationWrite getAutomationWrite() const noexcept { return automationWrite; }
+    /** Whether a hand is writing the target now. */
+    [[nodiscard]] bool isWriting(const ChainOwner& owner, const model::AutomationTarget& target) const;
+    /** Whether a control for the target may be moved: not one its automation holds,
+        unless writing is on and the song plays. */
+    [[nodiscard]] bool canMoveControl(const ChainOwner& owner,
+                                      const model::AutomationTarget& target) const;
+    /** Ends every pass and writes it (before what must see the lanes as they will be). */
+    void finishWriting();
 
     /** The value (normalised) target's automation gives at the playhead; nothing if
         its owner's automation is off or it has no points. Controls show it, and
@@ -769,6 +784,30 @@ private:
     bool arrangementOutOfDate = true;
     bool unsavedChanges = false;
     bool inGesture = false;
+
+    // One target being written: from the first move until it is let go.
+    struct Pass
+    {
+        ChainOwner owner;
+        model::AutomationTarget target;
+        std::vector<WrittenSample> samples;
+        model::Ticks lastChange = 0;
+        model::Ticks lastSeen = 0;
+        bool dragged = false; ///< moved by a gesture still going on
+    };
+    std::vector<Pass> passes;
+    AutomationWrite automationWrite = AutomationWrite::off;
+
+    [[nodiscard]] bool isWritingPossible() const;
+    /** Takes a control's move into a pass; false: it is an ordinary edit. */
+    bool writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value);
+    /** Follows the playhead: passes end, or start again after a wrap or a seek. */
+    void updateWriting();
+    /** Ends the pass at its last position and writes it into its lane. */
+    void writePass(const Pass& pass);
+    void startAgain(model::Ticks position);
+    [[nodiscard]] std::optional<double> ownValue(const ChainOwner& owner,
+                                                 const model::AutomationTarget& target) const;
     bool resolvingLengths = false;
 };
 

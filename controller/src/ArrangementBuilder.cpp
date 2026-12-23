@@ -2,6 +2,7 @@
 
 #include "daw/controller/EffectInstances.h"
 #include "daw/controller/TempoBeatGrid.h"
+#include "daw/engine/dsp/FaderLaw.h"
 #include "daw/engine/dsp/PanLaw.h"
 
 #include <algorithm>
@@ -50,7 +51,7 @@ std::vector<model::Effect> effectsOf(const model::EffectList& list)
 engine::EffectChain makeChain(const ChainOwner& owner, const std::vector<model::Effect>& effects,
                               const model::Automation& automation, bool reads,
                               double sampleRate, const EffectLookup& lookup,
-                              const SampleLookup& samples = {})
+                              const ValueOverride& overrides, const SampleLookup& samples = {})
 {
     std::vector<engine::ChainSlot> slots;
     if (lookup)
@@ -99,11 +100,15 @@ engine::EffectChain makeChain(const ChainOwner& owner, const std::vector<model::
                 effect.getParameter(info.id).value_or(static_cast<double>(info.defaultValue)));
             slot.parameters.push_back(info.toNormalised(value));
 
+            const auto target = model::AutomationTarget::effectParameter(effect.getId(), info.id);
+            if (const auto held = overrides ? overrides(owner, target) : std::nullopt)
+            {
+                slot.parameters.back() = static_cast<float>(*held);
+                continue;
+            }
             if (!reads || !info.automatable)
                 continue;
-            if (auto curve = curveFor(automation,
-                                      model::AutomationTarget::effectParameter(effect.getId(), info.id),
-                                      sampleRate))
+            if (auto curve = curveFor(automation, target, sampleRate))
             {
                 slot.automation.resize(parameters.size());
                 slot.automation[p] = std::move(curve);
@@ -304,6 +309,41 @@ engine::GainAutomation makeGainAutomation(double volume, double pan,
     return gains;
 }
 
+// What a hand holds stands for a volume or pan, and leaves its curve out.
+struct HeldMix
+{
+    double volume = 1.0;
+    double pan = 0.0;
+    bool volumeHeld = false;
+    bool panHeld = false;
+};
+
+HeldMix heldMix(const ChainOwner& owner, double volume, double pan, const ValueOverride& overrides)
+{
+    HeldMix mix{volume, pan, false, false};
+    if (!overrides)
+        return mix;
+    if (const auto held = overrides(owner, model::AutomationTarget::volume()))
+    {
+        mix.volume = engine::dsp::faderGain(static_cast<float>(*held));
+        mix.volumeHeld = true;
+    }
+    if (const auto held = overrides(owner, model::AutomationTarget::pan()))
+    {
+        mix.pan = 2.0 * *held - 1.0;
+        mix.panHeld = true;
+    }
+    return mix;
+}
+
+void leaveOutHeld(engine::GainAutomation& gains, const HeldMix& mix)
+{
+    if (mix.volumeHeld)
+        gains.volumeCurve = nullptr;
+    if (mix.panHeld)
+        gains.panCurve = nullptr;
+}
+
 } // namespace
 
 std::uint64_t noteIdentity(model::ObjectId clipId, std::int32_t noteId) noexcept
@@ -333,13 +373,13 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
                                                       const MeterLookup& meters,
                                                       const EffectLookup& effects,
                                                       const MidiDeviceLookup& midiDevices,
-                                                      const SampleLookup& samples)
+                                                      const SampleLookup& samples,
+                                                      const ValueOverride& overrides)
 {
     jassert(sampleRate > 0.0);
 
     auto arrangement = std::make_unique<engine::Arrangement>();
     arrangement->sampleRate = sampleRate;
-    arrangement->masterGain = static_cast<float>(project.getMasterVolume());
     arrangement->beats = std::make_shared<TempoBeatGrid>(project.getTempoMap(), sampleRate);
     arrangement->metronomeEnabled = project.isMetronomeEnabled();
     arrangement->metronomeGain = static_cast<float>(project.getMetronomeVolume());
@@ -371,11 +411,12 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
 
         engine::ArrangementBus arrangementBus;
         arrangementBus.id = bus.getId();
+        const auto mix = heldMix(ChainOwner::bus(bus.getId()), bus.getVolume(), bus.getPan(), overrides);
         if (!bus.isMuted())
         {
-            const auto pan = engine::dsp::panGains(bus.getPan());
-            arrangementBus.leftGain = static_cast<float>(bus.getVolume() * pan.left);
-            arrangementBus.rightGain = static_cast<float>(bus.getVolume() * pan.right);
+            const auto pan = engine::dsp::panGains(mix.pan);
+            arrangementBus.leftGain = static_cast<float>(mix.volume * pan.left);
+            arrangementBus.rightGain = static_cast<float>(mix.volume * pan.right);
         }
         else
         {
@@ -383,9 +424,10 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
             arrangementBus.rightGain = 0.0f;
         }
         arrangementBus.automation =
-            makeGainAutomation(bus.getVolume(), bus.getPan(), automation, !bus.isMuted(), sampleRate);
+            makeGainAutomation(mix.volume, mix.pan, automation, !bus.isMuted(), sampleRate);
+        leaveOutHeld(arrangementBus.automation, mix);
         arrangementBus.inserts = makeChain(ChainOwner::bus(bus.getId()), effectsOf(bus.getEffects()),
-                                           automation, reads, sampleRate, effects);
+                                           automation, reads, sampleRate, effects, overrides);
         if (meters)
             arrangementBus.meter = meters(bus.getId());
         arrangement->buses.push_back(std::move(arrangementBus));
@@ -395,8 +437,10 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
     const bool masterReads = masterAutomation.getMode() == model::AutomationMode::read;
     arrangement->masterInserts = makeChain(ChainOwner::master(),
                                            effectsOf(project.getMasterEffects()), masterAutomation,
-                                           masterReads, sampleRate, effects);
-    if (masterReads)
+                                           masterReads, sampleRate, effects, overrides);
+    const auto masterHeld = heldMix(ChainOwner::master(), project.getMasterVolume(), 0.0, overrides);
+    arrangement->masterGain = static_cast<float>(masterHeld.volume);
+    if (masterReads && !masterHeld.volumeHeld)
         arrangement->masterCurve =
             curveFor(masterAutomation, model::AutomationTarget::volume(), sampleRate);
 
@@ -428,11 +472,13 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
         arrangementTrack.muted = track.isMuted();
         if (const int group = project.indexOfBus(track.getOutput()); group >= 0)
             arrangementTrack.muted = arrangementTrack.muted || project.getBus(group).isMuted();
+        const auto mix =
+            heldMix(ChainOwner::track(track.getId()), track.getVolume(), track.getPan(), overrides);
         if (audible)
         {
-            const auto pan = engine::dsp::panGains(track.getPan());
-            arrangementTrack.leftGain = static_cast<float>(track.getVolume() * pan.left);
-            arrangementTrack.rightGain = static_cast<float>(track.getVolume() * pan.right);
+            const auto pan = engine::dsp::panGains(mix.pan);
+            arrangementTrack.leftGain = static_cast<float>(mix.volume * pan.left);
+            arrangementTrack.rightGain = static_cast<float>(mix.volume * pan.right);
         }
         else
         {
@@ -443,12 +489,13 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
         const auto automation = track.getAutomation();
         const bool reads = automation.getMode() == model::AutomationMode::read;
         arrangementTrack.automation =
-            makeGainAutomation(track.getVolume(), track.getPan(), automation, audible, sampleRate);
+            makeGainAutomation(mix.volume, mix.pan, automation, audible, sampleRate);
+        leaveOutHeld(arrangementTrack.automation, mix);
         auto chain = effectsOf(track.getEffects());
         if (const auto instrument = track.isMidi() ? track.getInstrument() : std::nullopt)
             chain.insert(chain.begin(), *instrument);
         arrangementTrack.inserts = makeChain(ChainOwner::track(track.getId()), chain, automation,
-                                             reads, sampleRate, effects, samples);
+                                             reads, sampleRate, effects, overrides, samples);
 
         if (track.isMidi())
         {
@@ -495,11 +542,15 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
             arrangementSend.id = send.getId();
             arrangementSend.bus = send.getBus();
             arrangementSend.busIndex = busIndex;
-            arrangementSend.gain = audible ? static_cast<float>(send.getLevel()) : 0.0f;
+            const auto target = model::AutomationTarget::sendLevel(send.getId());
+            const auto held = overrides ? overrides(ChainOwner::track(track.getId()), target) : std::nullopt;
+            const auto level = held ? static_cast<double>(engine::dsp::faderGain(static_cast<float>(*held)))
+                                    : send.getLevel();
+            arrangementSend.gain = audible ? static_cast<float>(level) : 0.0f;
             arrangementSend.preFader = send.isPreFader();
-            if (audible && reads)
+            if (audible && reads && !held)
                 arrangementSend.levelCurve = curveFor(
-                    automation, model::AutomationTarget::sendLevel(send.getId()), sampleRate);
+                    automation, target, sampleRate);
             arrangementTrack.sends.push_back(std::move(arrangementSend));
         }
 

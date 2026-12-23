@@ -3,6 +3,7 @@
 #include "daw/engine/AutomationCurve.h"
 #include "daw/model/Automation.h"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
@@ -34,6 +35,15 @@ namespace daw::controller
     straight line's other side bends it that way, whichever way the segment goes. */
 [[nodiscard]] double bendForDrag(double startBend, double fromValue, double toValue,
                                  double delta);
+
+/** Whether moving a control while the song plays writes its automation: not at all,
+    until it is let go (touch), or on until the transport stops (latch). */
+enum class AutomationWrite : std::uint8_t
+{
+    off,
+    touch,
+    latch
+};
 
 /** One value a hand gave a target while the song played. */
 struct WrittenSample

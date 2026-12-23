@@ -2742,8 +2742,8 @@ format or protocol change. Out of scope: the Write mode (which overwrites withou
 a mode per track, trimming curves, control surfaces (MCU), feedback to the controller.
 
 - [x] 0. Plan (this list) and draft pull request
-- [ ] 1. Controller: what a written pass makes of a lane (pure functions, thinning)
-- [ ] 2. Session: write mode, passes for mixer controls and effect parameters, their curves
+- [x] 1. Controller: what a written pass makes of a lane (pure functions, thinning)
+- [x] 2. Session: write mode, passes for mixer controls and effect parameters, their curves
       held back while written
 - [ ] 3. Plugin editor gestures write too
 - [ ] 4. Desktop UI: the write switch, controls enabled while writing
