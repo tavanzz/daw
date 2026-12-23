@@ -91,6 +91,36 @@ void Clip::setPosition(Ticks position, juce::UndoManager* undoManager)
     state.setProperty(ids::position, std::max(Ticks{0}, position), undoManager);
 }
 
+double Clip::getGain() const
+{
+    return state.hasProperty(ids::gain) ? static_cast<double>(state[ids::gain]) : 1.0;
+}
+
+void Clip::setGain(double gain, juce::UndoManager* undoManager)
+{
+    state.setProperty(ids::gain, std::clamp(gain, 0.0, maximumGain), undoManager);
+}
+
+Ticks Clip::getFadeIn() const
+{
+    return static_cast<Ticks>(state.getProperty(ids::fadeIn, juce::int64{0}));
+}
+
+Ticks Clip::getFadeOut() const
+{
+    return static_cast<Ticks>(state.getProperty(ids::fadeOut, juce::int64{0}));
+}
+
+void Clip::setFadeIn(Ticks length, juce::UndoManager* undoManager)
+{
+    state.setProperty(ids::fadeIn, std::max(Ticks{0}, length), undoManager);
+}
+
+void Clip::setFadeOut(Ticks length, juce::UndoManager* undoManager)
+{
+    state.setProperty(ids::fadeOut, std::max(Ticks{0}, length), undoManager);
+}
+
 void Clip::resolveLength(Ticks fileLength)
 {
     if (state.hasProperty(ids::length))

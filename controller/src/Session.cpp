@@ -1027,6 +1027,37 @@ void Session::deleteClips(const std::vector<model::ObjectId>& clipIds)
     }
 }
 
+void Session::setClipGain(model::ObjectId clipId, double gain)
+{
+    const auto location = project.findClip(clipId);
+    if (!location)
+        return;
+    auto track = project.getTrack(location->trackIndex);
+    auto clip = track.getClip(location->clipIndex);
+    if (clip.isMidi() || clip.getGain() == std::clamp(gain, 0.0, model::Clip::maximumGain)
+        || !startEdit("Clip Gain", {model::EditScope::track(track.getId())}))
+        return;
+    clip.setGain(gain, &undoManager);
+}
+
+void Session::setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::Ticks fadeOut)
+{
+    const auto location = project.findClip(clipId);
+    if (!location)
+        return;
+    auto track = project.getTrack(location->trackIndex);
+    auto clip = track.getClip(location->clipIndex);
+    fadeIn = std::max(model::Ticks{0}, fadeIn);
+    fadeOut = std::max(model::Ticks{0}, fadeOut);
+    if (clip.isMidi() || (fadeIn == clip.getFadeIn() && fadeOut == clip.getFadeOut())
+        || !startEdit("Clip Fades", {model::EditScope::track(track.getId())}))
+        return;
+    if (fadeIn != clip.getFadeIn())
+        clip.setFadeIn(fadeIn, &undoManager);
+    if (fadeOut != clip.getFadeOut())
+        clip.setFadeOut(fadeOut, &undoManager);
+}
+
 std::vector<model::ObjectId> Session::splitClips(const std::vector<model::ObjectId>& clipIds,
                                                  model::Ticks position)
 {

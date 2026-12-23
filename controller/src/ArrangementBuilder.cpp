@@ -512,7 +512,10 @@ std::unique_ptr<engine::Arrangement> buildArrangement(const model::Project& proj
             if (source != nullptr)
                 used.insert(source);
 
-            placements.push_back({std::move(source), start, start + length, sourceStart});
+            const auto fadeIn = std::min(toSamples(clip.getFadeIn()), length);
+            placements.push_back({std::move(source), start, start + length, sourceStart,
+                                  static_cast<float>(clip.getGain()), fadeIn,
+                                  std::min(toSamples(clip.getFadeOut()), length - fadeIn)});
             arrangement->length = std::max(arrangement->length, start + length);
         }
 

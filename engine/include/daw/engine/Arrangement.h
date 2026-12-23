@@ -28,6 +28,14 @@ struct ClipSegment
     int fadeInLength = 0;        ///< samples fading in from start (on cut edges only)
     int fadeOutLength = 0;       ///< samples fading out before end (on cut edges only)
 
+    // The clip's own gain and fades. The fades are measured from the clip's edges,
+    // which a segment may not reach (another clip covers them).
+    float gain = 1.0f;
+    juce::int64 clipStart = 0;   ///< where the fade in starts
+    juce::int64 clipFadeIn = 0;  ///< its length in samples
+    juce::int64 clipEnd = 0;     ///< where the fade out ends
+    juce::int64 clipFadeOut = 0; ///< its length in samples
+
     bool operator==(const ClipSegment&) const = default;
 };
 
@@ -260,6 +268,9 @@ struct ClipPlacement
     juce::int64 start = 0;
     juce::int64 end = 0;
     juce::int64 sourceStart = 0;
+    float gain = 1.0f;
+    juce::int64 fadeIn = 0;  ///< the clip's own fade from start, in samples
+    juce::int64 fadeOut = 0; ///< and to end
 };
 
 /** Length of the fade on clip edges that cut into the audio. */

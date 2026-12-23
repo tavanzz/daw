@@ -38,6 +38,8 @@ class Clip
 public:
     /** The shortest clip that can be made by editing. */
     static constexpr Ticks minimumLength = 1;
+    /** The most a clip's gain can be: +24 dB, linear. */
+    static constexpr double maximumGain = 15.848931924611133;
 
     explicit Clip(juce::ValueTree clipState);
 
@@ -66,6 +68,17 @@ public:
     /** Position and offset are clamped to 0 or more, a length to minimumLength or more. */
     void setBounds(const ClipBounds& bounds, juce::UndoManager* undoManager = nullptr);
     void setPosition(Ticks position, juce::UndoManager* undoManager = nullptr);
+
+    /** An audio clip's own level, linear: 0 (silence) to maximumGain; 1 is as the file. */
+    [[nodiscard]] double getGain() const;
+    void setGain(double gain, juce::UndoManager* undoManager = nullptr);
+
+    /** How long an audio clip fades in from its start and out to its end (0: not at
+        all). Where a clip is shorter than its fades, they are cut down when played. */
+    [[nodiscard]] Ticks getFadeIn() const;
+    [[nodiscard]] Ticks getFadeOut() const;
+    void setFadeIn(Ticks length, juce::UndoManager* undoManager = nullptr);
+    void setFadeOut(Ticks length, juce::UndoManager* undoManager = nullptr);
 
     /** Fills in an unknown length once the file has been read: what is left of the
         file after the offset. Not an edit, so never undoable; does nothing if the

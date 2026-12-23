@@ -356,6 +356,9 @@ public:
     void moveClip(model::ObjectId clipId, model::ObjectId toTrackId, model::Ticks position);
     void setClipBounds(model::ObjectId clipId, const model::ClipBounds& bounds);
     void deleteClips(const std::vector<model::ObjectId>& clipIds);
+    /** An audio clip's gain and fades (see model::Clip); part of a gesture if one is on. */
+    void setClipGain(model::ObjectId clipId, double gain);
+    void setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::Ticks fadeOut);
     /** Splits those of the clips that the position is inside: one undo step. Returns
         the new right-hand clips. */
     std::vector<model::ObjectId> splitClips(const std::vector<model::ObjectId>& clipIds,

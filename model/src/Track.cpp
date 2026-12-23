@@ -302,9 +302,13 @@ std::optional<Clip> Track::splitClip(int index, Ticks position, juce::UndoManage
     rest.setProperty(ids::id, detail::nextObjectId(state), nullptr);
     Clip second{rest};
     second.setBounds({position, clip.getOffset() + before, *end - position});
+    // Each half keeps the fade of its own end; none where they meet.
+    second.setFadeIn(0);
     // The new clip first: shortening the old one must not be seen without it.
     state.addChild(rest, index + 1, undoManager);
     clip.setBounds({clip.getPosition(), clip.getOffset(), before}, undoManager);
+    if (clip.getFadeOut() != 0)
+        clip.setFadeOut(0, undoManager);
     return second;
 }
 

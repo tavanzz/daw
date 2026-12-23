@@ -12,6 +12,44 @@ namespace daw::engine
 namespace
 {
 
+// The clip's own gain and fades; a neutral clip's samples are left as they are.
+void applyClipLevel(const ClipSegment& segment, juce::int64 from, int length, float* left,
+                    float* right) noexcept
+{
+    if (segment.gain != 1.0f)
+    {
+        juce::FloatVectorOperations::multiply(left, segment.gain, length);
+        juce::FloatVectorOperations::multiply(right, segment.gain, length);
+    }
+
+    const juce::int64 to = from + length;
+    if (segment.clipFadeIn > 0)
+    {
+        const juce::int64 fadeEnd = segment.clipStart + segment.clipFadeIn;
+        for (juce::int64 position = from; position < std::min(to, fadeEnd); ++position)
+        {
+            const auto gain = static_cast<float>(static_cast<double>(position - segment.clipStart + 1)
+                                                 / static_cast<double>(segment.clipFadeIn));
+            const auto i = static_cast<std::size_t>(position - from);
+            left[i] *= gain;
+            right[i] *= gain;
+        }
+    }
+
+    if (segment.clipFadeOut > 0)
+    {
+        const juce::int64 fadeStart = segment.clipEnd - segment.clipFadeOut;
+        for (juce::int64 position = std::max(from, fadeStart); position < to; ++position)
+        {
+            const auto gain = static_cast<float>(static_cast<double>(segment.clipEnd - position)
+                                                 / static_cast<double>(segment.clipFadeOut));
+            const auto i = static_cast<std::size_t>(position - from);
+            left[i] *= gain;
+            right[i] *= gain;
+        }
+    }
+}
+
 // Multiplies the samples of [from, from + length) that fall in the segment's fades
 // by their fade gains. Each gain depends only on the sample's place in the segment.
 void applyFades(const ClipSegment& segment, juce::int64 from, int length, float* left,
@@ -1004,6 +1042,7 @@ void Mixer::readClips(const ArrangementTrack& track, juce::int64 timelineStart, 
         else
             juce::FloatVectorOperations::copy(channels[1] + offset, channels[0] + offset, length);
 
+        applyClipLevel(*segment, from, length, channels[0] + offset, channels[1] + offset);
         applyFades(*segment, from, length, channels[0] + offset, channels[1] + offset);
     }
 }

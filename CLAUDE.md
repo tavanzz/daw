@@ -1377,6 +1377,13 @@ Modules with one-way dependencies:
   `controller::copiedNotes()` / `pastedNotes()`, kept by the piano roll. S splits at the
   playhead, Cmd+X/C/V.
 
+- Clip gain and fades (Phase 10, format version 7, network protocol 2): an audio clip has
+  a gain (linear, 0 to +24 dB) and a fade in and out in ticks, linear, written only when
+  not neutral. `ClipSegment` carries them with the clip's own edges (a covered clip's
+  segment may start mid-fade); the 5 ms edge fade is left out where the clip's own fade
+  starts, and a neutral clip is mixed sample for sample as before. A split gives each half
+  the fade of its own end.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2524,7 +2531,7 @@ reverse, consolidate, loop recording.
 - [x] 2. Backups of earlier saves in `Backups/`
 - [x] 3. Split clips at the playhead; a split clip sounds bit for bit as before
 - [x] 4. Cut, copy and paste clips and notes
-- [ ] 5. Clip gain and fades: project format 7, network protocol 2, engine
+- [x] 5. Clip gain and fades: project format 7, network protocol 2, engine
 - [ ] 6. Clip gain and fades in the desktop UI
 - [ ] 7. Crossfades between overlapping clips
 - [ ] 8. MP3 and FLAC import

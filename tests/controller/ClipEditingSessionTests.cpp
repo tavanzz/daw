@@ -153,3 +153,79 @@ TEST_CASE("Copied notes paste with new ids at the position given", "[controller]
     CHECK(pasted.selection == daw::controller::NoteIds{3, 4});
     CHECK(pasted.notes[3].start == 1150);
 }
+
+TEST_CASE("A clip's gain and fades are heard, and undone", "[controller][editing]")
+{
+    TemporaryDirectory directory;
+    const auto file = writeRamp(directory);
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto clips = session.importAudio({file}, 0);
+    REQUIRE(session.waitForLoads(30000));
+    const auto whole = fixture.playFromStart();
+
+    session.setClipGain(clips[0], 0.5);
+    session.update();
+    const auto half = fixture.playFromStart();
+    // Past the transport's fade-in.
+    for (std::size_t i = 4800; i < 40000; i += 101)
+        REQUIRE(half[i] == whole[i] * 0.5f);
+
+    session.setClipFades(clips[0], ticksPerSecond / 2, ticksPerSecond / 4);
+    session.update();
+    const auto faded = fixture.playFromStart();
+    CHECK(faded[11999] == half[11999] * 0.5f);  // half way up the fade in
+    CHECK(faded[30000] == half[30000]);         // between the fades
+    CHECK(faded[42000] == half[42000] * 0.5f);  // half way down the fade out
+
+    CHECK(session.undo());
+    CHECK(session.undo());
+    session.update();
+    CHECK(fixture.playFromStart() == whole);
+}
+
+TEST_CASE("Splitting a faded clip keeps each end's fade and sounds the same", "[controller][editing]")
+{
+    TemporaryDirectory directory;
+    const auto file = writeRamp(directory);
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto clips = session.importAudio({file}, 0);
+    REQUIRE(session.waitForLoads(30000));
+    session.setClipGain(clips[0], 0.25);
+    session.setClipFades(clips[0], ticksPerSecond / 10, ticksPerSecond / 10);
+    session.update();
+    const auto whole = fixture.playFromStart();
+
+    REQUIRE(session.splitClips(clips, ticksPerSecond / 2).size() == 1);
+    session.update();
+    CHECK(fixture.playFromStart() == whole);
+}
+
+TEST_CASE("Clip gain and fades are saved, and a version 6 project has neither",
+          "[controller][editing]")
+{
+    TemporaryDirectory directory;
+    const auto file = writeRamp(directory);
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto clips = session.importAudio({file}, 0);
+    REQUIRE(session.waitForLoads(30000));
+    session.setClipGain(clips[0], 2.0);
+    session.setClipFades(clips[0], 1000, 2000);
+    const auto saved = directory.file("Song.micin");
+    REQUIRE(session.saveProject(saved).wasOk());
+
+    REQUIRE(session.openProject(saved).wasOk());
+    auto clip = session.getProject().getTrack(0).getClip(0);
+    CHECK(clip.getGain() == 2.0);
+    CHECK(clip.getFadeIn() == 1000);
+    CHECK(clip.getFadeOut() == 2000);
+
+    saved.replaceWithText(R"({"format": "daw-project", "formatVersion": 6, "project": {"tracks": [
+        {"id": 1, "clips": [{"id": 2, "audioFile": "ramp.wav", "position": 0, "length": 100}]}]}})");
+    REQUIRE(session.openProject(saved).wasOk());
+    clip = session.getProject().getTrack(0).getClip(0);
+    CHECK(clip.getGain() == 1.0);
+    CHECK(clip.getFadeIn() == 0);
+}

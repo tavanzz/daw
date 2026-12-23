@@ -1,6 +1,7 @@
 #include "daw/engine/Arrangement.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace daw::engine
 {
@@ -124,6 +125,11 @@ void Arrangement::updateLayoutHash() noexcept
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.sourceStart));
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.fadeInLength));
             trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.fadeOutLength));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(segment.gain)));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipStart));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipFadeIn));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipEnd));
+            trackHash = mix(trackHash, static_cast<std::uint64_t>(segment.clipFadeOut));
         }
 
         track.layoutHash = trackHash;
@@ -185,7 +191,9 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
                 continue;
 
             segments.push_back({clip->source.get(), part.start, part.end,
-                                clip->sourceStart + (part.start - clip->start), 0, 0});
+                                clip->sourceStart + (part.start - clip->start), 0, 0, clip->gain,
+                                clip->fadeIn > 0 ? clip->start : 0, clip->fadeIn,
+                                clip->fadeOut > 0 ? clip->end : 0, clip->fadeOut});
         }
 
         cover(covered, clip->start, clip->end);
@@ -202,9 +210,12 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
         {
             auto& last = joined.back();
             if (last.source == segment.source && last.end == segment.start
-                && last.sourceStart + (last.end - last.start) == segment.sourceStart)
+                && last.sourceStart + (last.end - last.start) == segment.sourceStart
+                && last.gain == segment.gain && last.clipFadeOut == 0 && segment.clipFadeIn == 0)
             {
                 last.end = segment.end;
+                last.clipEnd = segment.clipEnd;
+                last.clipFadeOut = segment.clipFadeOut;
                 continue;
             }
         }
@@ -219,8 +230,13 @@ std::vector<ClipSegment> flattenClips(std::span<const ClipPlacement> clips, int 
         const bool cutEnd = segment.sourceStart + length < segment.source->getLength();
         const juce::int64 room = cutStart && cutEnd ? length / 2 : length;
         const auto fade = static_cast<int>(std::min<juce::int64>(fadeLength, room));
-        segment.fadeInLength = cutStart ? fade : 0;
-        segment.fadeOutLength = cutEnd ? fade : 0;
+        // A fade of the clip's own that starts here does the edge's work.
+        segment.fadeInLength = cutStart && !(segment.clipFadeIn > 0 && segment.clipStart == segment.start)
+                                   ? fade
+                                   : 0;
+        segment.fadeOutLength = cutEnd && !(segment.clipFadeOut > 0 && segment.clipEnd == segment.end)
+                                    ? fade
+                                    : 0;
     }
     return joined;
 }
