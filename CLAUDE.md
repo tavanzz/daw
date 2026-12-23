@@ -1594,7 +1594,7 @@ probes it over TLS with the host link it made.
   useless; otherwise make it again if it no longer applies (the configure says so), and
   check again what it is for (the JUCE patch: no microphone request at launch).
 - Don't implement later phases (multiple takes and comping, CLAP, plugin sandboxing,
-  sidechain, presets, MPE, MIDI clock, mobile, editing one track together in co-op,
+  sidechain, MPE, MIDI clock, mobile, editing one track together in co-op,
   playing live together) beyond keeping the architecture ready for them.
 
 ## Status
@@ -2588,3 +2588,33 @@ Phase 10 decisions (agreed before starting):
   separate `lame` program shipped with the app (LGPL: never linked), with its licence
   and sources.
 - Shortcuts: S split, Cmd+X/C/V.
+
+The second block (approved 2026-12-23): Phase 11 the browser of samples, kits and presets;
+12 loop recording with takes; 13 mixer groups and sidechain; 14 automation recording
+(touch and latch) and MIDI learn (mappings in the user settings); 15 time stretching
+(Signalsmith Stretch, MIT, pitch unchanged). Each has its own branch and draft PR, on the
+one before.
+
+Phase 11 (in progress): browser of samples, kits and presets. The user's own folders of
+audio files, searched and auditioned, dragged onto tracks, the sampler and the drum pads;
+presets of instruments and effects, plugins included; a drum kit we generate. No project
+format or protocol change. Out of scope: tempo and key detection, stretching loops (Phase
+15), third-party content.
+
+- [ ] 0. Plan (this list) and draft pull request
+- [ ] 1. Sample library: folders, listing on a worker thread, search, favourites
+- [ ] 2. Audition in the engine
+- [ ] 3. Presets: files, saving and loading as one undo step, plugins' state
+- [ ] 4. Factory kit and presets
+- [ ] 5. Desktop UI: browser pages, drag and drop, preset menus
+- [ ] 6. UI tests in every theme, documents, listening tests, version 0.11.0
+
+Phase 11 decisions:
+
+- Folders are chosen by the user and kept in the user settings; no third-party samples.
+- Loops play at their original speed.
+- Presets are files of their own (`.micpreset`) in the settings folder, for built-in
+  instruments and effects and for plugins (their state). A kit is a drum sampler preset
+  with its samples copied beside it. Projects never refer to files inside the app.
+- Audition plays through the output after the master, never exported or sent to co-op
+  participants; not while recording or measuring latency.
