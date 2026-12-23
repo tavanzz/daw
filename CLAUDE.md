@@ -1402,6 +1402,13 @@ Modules with one-way dependencies:
   saved first (`Session::needsProjectFolder()`). JUCE's MP3 reader estimates the length of
   a file without a VBR header and keeps the encoder's leading silence.
 
+- FLAC and stems (Phase 10): an export is WAV or FLAC (16 or 24 bits). Stems are a file
+  per heard track and per fed bus in a new "<name> stems" folder, without the master's
+  effects (its fader stays), all as long as the mix with its tail
+  (`BounceSettings::silentAfter`): a track stem has no sends, a bus stem only the tracks
+  sending to it, with `ArrangementTrack::toMix` off. Each render starts effects and
+  plugins afresh (`EffectInstance::restart()`).
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2553,8 +2560,8 @@ reverse, consolidate, loop recording.
 - [x] 6. Clip gain and fades in the desktop UI
 - [x] 7. Crossfades between overlapping clips
 - [x] 8. MP3 and FLAC import
-- [ ] 9. FLAC export
-- [ ] 10. Stem export
+- [x] 9. FLAC export
+- [x] 10. Stem export
 - [ ] 11. MP3 export
 - [ ] 12. UI tests in every theme, documents, listening tests, version 0.10.0
 

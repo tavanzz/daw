@@ -86,12 +86,21 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
         }
         return slots;
     };
-    const auto arrangement =
-        buildArrangement(project, settings.sampleRate, lookup, {}, effects, {},
-                         [&samples](const juce::File& file) { return samples.find(file); });
+    const auto build = [&] {
+        // Plugins go through several renders for stems: each starts them afresh.
+        for (const auto& [id, instance] : plugins)
+            if (instance != nullptr)
+                instance->restart();
+        return buildArrangement(project, settings.sampleRate, lookup, {}, effects, {},
+                                [&samples](const juce::File& file) { return samples.find(file); });
+    };
+    auto arrangement = build();
 
     engine::io::BounceSettings bounce;
     bounce.file = settings.file;
+    bounce.type = settings.format == ExportSettings::Format::flac
+                      ? engine::io::BounceSettings::FileType::flac
+                      : engine::io::BounceSettings::FileType::wav;
     bounce.bitsPerSample = settings.bitsPerSample;
     bounce.dither = settings.dither;
     bounce.includeTail = settings.includeTail;
@@ -105,7 +114,116 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
         bounce.end = arrangement->loopEnd;
     }
 
-    return engine::io::bounceToWav(*arrangement, bounce, keepGoing);
+    if (!settings.stems)
+    {
+        writtenTo = settings.file;
+        return engine::io::bounceToWav(*arrangement, bounce, keepGoing);
+    }
+
+    // The mix first, thrown away: its length, tail included, is every stem's.
+    if (bounce.includeTail && bounce.end > bounce.start)
+    {
+        const juce::TemporaryFile mix(".tmp");
+        auto whole = bounce;
+        whole.file = mix.getFile();
+        const auto measured = engine::io::bounceToWav(
+            *arrangement, whole, [&keepGoing](double) { return !keepGoing || keepGoing(0.0); });
+        if (measured.cancelled || measured.result.failed())
+            return measured;
+        bounce.includeTail = false;
+        bounce.silentAfter = bounce.end;
+        bounce.end = bounce.start + measured.samplesWritten;
+    }
+
+    struct Stem
+    {
+        juce::int64 id = 0;
+        bool bus = false;
+        juce::String name;
+    };
+    std::vector<Stem> stems;
+    for (std::size_t i = 0; i < arrangement->tracks.size(); ++i)
+    {
+        const auto id = arrangement->tracks[i].id;
+        if (arrangement->tracks[i].heard)
+            stems.push_back({id, false, project.getTrack(project.indexOfTrack(id)).getName()});
+    }
+    for (const auto& bus : arrangement->buses)
+    {
+        const bool fed = std::any_of(
+            arrangement->tracks.begin(), arrangement->tracks.end(), [&bus](const auto& track) {
+                return std::any_of(track.sends.begin(), track.sends.end(),
+                                   [&bus](const auto& send) { return send.bus == bus.id; });
+            });
+        if (fed && (bus.leftGain > 0.0f || bus.rightGain > 0.0f))
+            stems.push_back({bus.id, true,
+                             project.getBus(project.indexOfBus(bus.id)).getName()});
+    }
+
+    engine::io::BounceResult outcome;
+    if (stems.empty())
+    {
+        outcome.result = juce::Result::fail("There is nothing to export: no track is heard.");
+        return outcome;
+    }
+
+    const auto folder = settings.file.getParentDirectory().getNonexistentChildFile(
+        settings.file.getFileNameWithoutExtension() + " stems", "");
+    if (!folder.createDirectory())
+    {
+        outcome.result = juce::Result::fail("The folder for the stems could not be made.");
+        return outcome;
+    }
+    writtenTo = folder;
+
+    int number = 0;
+    for (const auto& stem : stems)
+    {
+        auto one = build();
+        one->masterInserts = {};
+        if (stem.bus)
+        {
+            // Its senders, heard only through their send to it.
+            for (auto& track : one->tracks)
+            {
+                track.toMix = false;
+                std::erase_if(track.sends,
+                              [&stem](const auto& send) { return send.bus != stem.id; });
+                for (auto& send : track.sends)
+                    send.busIndex = 0;
+            }
+            std::erase_if(one->tracks, [](const auto& track) { return track.sends.empty(); });
+            std::erase_if(one->buses, [&stem](const auto& bus) { return bus.id != stem.id; });
+        }
+        else
+        {
+            std::erase_if(one->tracks,
+                          [&stem](const auto& track) { return track.id != stem.id; });
+            for (auto& track : one->tracks)
+                track.sends.clear();
+            one->buses.clear();
+        }
+
+        ++number;
+        bounce.file = folder.getChildFile(
+            juce::File::createLegalFileName(juce::String(number).paddedLeft('0', 2) + " "
+                                            + stem.name)
+            + (settings.format == ExportSettings::Format::flac ? ".flac" : ".wav"));
+        const auto written = engine::io::bounceToWav(*one, bounce, [&](double progress) {
+            return !keepGoing
+                   || keepGoing((number - 1 + progress) / static_cast<double>(stems.size()));
+        });
+        outcome.peak = std::max(outcome.peak, written.peak);
+        outcome.samplesWritten = written.samplesWritten;
+        if (written.cancelled || written.result.failed())
+        {
+            folder.deleteRecursively(); // made by this export: half a set is no use
+            outcome.cancelled = written.cancelled;
+            outcome.result = written.result;
+            return outcome;
+        }
+    }
+    return outcome;
 }
 
 } // namespace daw::controller

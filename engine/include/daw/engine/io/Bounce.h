@@ -13,6 +13,13 @@ namespace daw::engine::io
 /** How to write an export. The sample rate is the arrangement's. */
 struct BounceSettings
 {
+    enum class FileType
+    {
+        wav,
+        flac ///< 16 or 24 bits only
+    };
+
+    FileType type = FileType::wav;
     juce::File file;              ///< replaced only once the export is complete
     int bitsPerSample = 24;       ///< 16 or 24 (integer), 32 (floating point)
     bool dither = false;          ///< TPDF dither of ±1 LSB before quantising to 16 or 24 bits
@@ -24,6 +31,9 @@ struct BounceSettings
         stayed below tailSilenceDecibels for tailHoldSeconds, or for at most
         maximumTailSeconds. */
     bool includeTail = false;
+    /** The clips stop here, though the file goes on to end: stems of one length with the
+        mix's tail. -1: no such stop. */
+    juce::int64 silentAfter = -1;
     double tailSilenceDecibels = -96.0;
     double tailHoldSeconds = 1.0;
     double maximumTailSeconds = 30.0;
@@ -44,7 +54,7 @@ struct BounceResult
 
 /**
     Mixes [settings.start, settings.end) of the arrangement with OfflineRenderer and
-    writes it to a stereo WAV file. The file is written next to its target first and
+    writes it to a stereo WAV or FLAC file. The file is written next to its target first and
     replaces it only when complete, so a failed or cancelled export never leaves a
     damaged file behind.
 

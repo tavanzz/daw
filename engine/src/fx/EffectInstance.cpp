@@ -105,6 +105,15 @@ void EffectInstance::panic() noexcept
     effect->panic();
 }
 
+void EffectInstance::restart() noexcept
+{
+    effect->reset();
+    held.clear();
+    dryDelay.clear();
+    started = false;
+    sleeping = false;
+}
+
 void EffectInstance::gatherEvents(midi::EventSpan events, int offset, int numSamples,
                                   bool delivering, EffectScratch& scratch) noexcept
 {

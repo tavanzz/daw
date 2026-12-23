@@ -24,7 +24,17 @@ struct ExportSettings
         loopRegion    ///< the loop region (the whole project if it is empty)
     };
 
+    enum class Format
+    {
+        wav,
+        flac
+    };
+
     juce::File file;
+    Format format = Format::wav;
+    /** A file per track and per bus instead of the mix, without the master's effects, all
+        of one length, in a new folder named after file. */
+    bool stems = false;
     double sampleRate = 48000.0;
     int bitsPerSample = 24; ///< 16, 24 or 32 (float)
     bool dither = false;
@@ -38,7 +48,7 @@ inline constexpr double exportSampleRates[] = {44100.0, 48000.0, 88200.0, 96000.
 inline constexpr int exportBitDepths[] = {16, 24, 32};
 
 /**
-    Exports a project to a WAV file away from the message thread.
+    Exports a project to audio files away from the message thread.
 
     The constructor (message thread) takes a copy of the project and fresh instances
     of its plugins (Session::makeExportPlugins(): the state each plugin holds now,
@@ -56,6 +66,9 @@ public:
 
     [[nodiscard]] const ExportSettings& getSettings() const noexcept { return settings; }
 
+    /** What run() wrote: the file, or the folder of the stems. */
+    [[nodiscard]] juce::File getWrittenTo() const { return writtenTo; }
+
     /** Plugins left out of the export: missing here, or they did not load. */
     [[nodiscard]] const juce::StringArray& getMissingPlugins() const noexcept { return missingPlugins; }
 
@@ -65,6 +78,7 @@ private:
     // Plugins of their own, loaded and given their state by the constructor.
     std::map<model::ObjectId, std::shared_ptr<engine::fx::EffectInstance>> plugins;
     juce::StringArray missingPlugins;
+    juce::File writtenTo;
 };
 
 } // namespace daw::controller

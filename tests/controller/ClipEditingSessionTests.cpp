@@ -1,3 +1,5 @@
+#include "daw/engine/io/AudioFileLoader.h"
+#include "daw/controller/ExportJob.h"
 #include "daw/controller/NoteEditing.h"
 #include "daw/controller/Session.h"
 
@@ -372,4 +374,84 @@ TEST_CASE("A FLAC file plays as its WAV does; an MP3 is converted into the proje
     CHECK(session.importAudio({broken}, 0).empty());
     CHECK(session.takeEditProblem().contains("broken.mp3"));
     CHECK_FALSE(directory.file("song/Audio/broken.wav").existsAsFile());
+}
+
+TEST_CASE("Stems add up to the mix, and FLAC holds what WAV does", "[controller][export]")
+{
+    TemporaryDirectory directory;
+    const auto write = [&directory](const juce::String& name, int seed) {
+        const auto file = directory.file(name);
+        juce::AudioBuffer<float> samples(2, 24000);
+        juce::Random random(seed);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int i = 0; i < samples.getNumSamples(); ++i)
+                samples.setSample(channel, i, (random.nextFloat() - 0.5f) * 0.4f);
+        REQUIRE(daw::test::writeAudioFile(file, daw::test::AudioFileType::wav, samples, sampleRate,
+                                          32, true));
+        return file;
+    };
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.importAudio({write("drums.wav", 1), write("bass.wav", 2)}, 0);
+    const auto bus = session.addBus("Room");
+    const auto first = session.getProject().getTrack(0).getId();
+    REQUIRE(session.addSend(first, bus) != 0);
+    REQUIRE(session.addEffect(daw::controller::ChainOwner::bus(bus), "delay") != 0);
+    // On the master: left out of the stems.
+    REQUIRE(session.addEffect(daw::controller::ChainOwner::master(), "compressor") != 0);
+    REQUIRE(session.waitForLoads(30000));
+
+    daw::controller::ExportSettings settings;
+    settings.file = directory.file("Song.wav");
+    settings.bitsPerSample = 32;
+    settings.sampleRate = sampleRate;
+    settings.stems = true;
+    daw::controller::ExportJob job(session, settings);
+    const auto result = job.run();
+    REQUIRE(result.result.wasOk());
+
+    const auto folder = job.getWrittenTo();
+    CHECK(folder == directory.file("Song stems"));
+    const auto read = [](const juce::File& file) {
+        const auto loaded = daw::engine::io::loadAudioFile(file, sampleRate);
+        REQUIRE(loaded.succeeded());
+        return loaded.audio->samples;
+    };
+    const auto drums = read(folder.getChildFile("01 drums.wav"));
+    const auto bass = read(folder.getChildFile("02 bass.wav"));
+    const auto room = read(folder.getChildFile("03 Room.wav"));
+    CHECK(drums.getNumSamples() == bass.getNumSamples());
+    CHECK(drums.getNumSamples() == room.getNumSamples());
+    CHECK(drums.getNumSamples() > 24000); // the echoes' tail, for every stem
+
+    // The same project without the master's effect, mixed: what the stems add up to.
+    session.undo();
+    settings.stems = false;
+    settings.file = directory.file("Mix.wav");
+    daw::controller::ExportJob whole(session, settings);
+    REQUIRE(whole.run().result.wasOk());
+    const auto mix = read(settings.file);
+    REQUIRE(mix.getNumSamples() == drums.getNumSamples());
+    float difference = 0.0f;
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < mix.getNumSamples(); ++i)
+            difference = std::max(difference,
+                                  std::abs(mix.getSample(channel, i) - drums.getSample(channel, i)
+                                           - bass.getSample(channel, i)
+                                           - room.getSample(channel, i)));
+    CHECK(difference < 1.0e-6f);
+
+    settings.bitsPerSample = 24;
+    settings.file = directory.file("Mix24.wav");
+    REQUIRE(daw::controller::ExportJob(session, settings).run().result.wasOk());
+    settings.format = daw::controller::ExportSettings::Format::flac;
+    settings.file = directory.file("Mix24.flac");
+    REQUIRE(daw::controller::ExportJob(session, settings).run().result.wasOk());
+    const auto wav = read(directory.file("Mix24.wav"));
+    const auto flac = read(settings.file);
+    REQUIRE(wav.getNumSamples() == flac.getNumSamples());
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < wav.getNumSamples(); ++i)
+            REQUIRE(wav.getSample(channel, i) == flac.getSample(channel, i));
 }

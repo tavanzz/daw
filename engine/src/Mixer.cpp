@@ -458,7 +458,8 @@ void Mixer::renderPiece(const Arrangement& arrangement, MixState& state, juce::i
             context.previous != nullptr ? findTrack(*context.previous, track.id, i) : nullptr;
 
         if (!renderTrack(arrangement, track, state.tracks[i], timelineStart, numSamples, context,
-                         before, arrangement, state, false))
+                         before, arrangement, state, false)
+            || !track.toMix)
             continue;
 
         // A plain add, never a fused multiply-add, so that rounding is the same

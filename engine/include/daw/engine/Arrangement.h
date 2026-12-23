@@ -185,6 +185,7 @@ struct ArrangementTrack
     float leftGain = 1.0f; ///< volume × pan law, 0 when the track is not heard
     float rightGain = 1.0f;
     GainAutomation automation;
+    bool toMix = true; ///< false: heard only through its sends (a bus stem)
     std::vector<ClipSegment> segments; ///< sorted by start, never overlapping
     /** What is heard below crossfading clips, added to the segments. */
     std::vector<ClipSegment> underneath;
