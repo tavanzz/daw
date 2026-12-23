@@ -358,7 +358,7 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
         return;
     }
 
-    const auto* source = state.session.findSource(clip.getAudioFile());
+    const auto* source = state.session.findSource(state.session.getPlayedFile(clip));
     using Status = engine::io::PooledSource::Status;
     const bool ready = source != nullptr && source->status == Status::ready;
     const bool failed = source != nullptr && source->status == Status::failed;
@@ -945,12 +945,11 @@ void TrackLanes::mouseDrag(const juce::MouseEvent& event)
     }
     case Zone::endEdge:
     {
-        const auto file =
-            project.getTrack(location->trackIndex).getClip(location->clipIndex).getAudioFile();
+        const auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
         const auto end = original.position + original.length.value_or(0);
         session.setClipBounds(drag->hit.clipId,
                               controller::trimmedEnd(original, end + delta,
-                                                     session.getFileLength(file), snap));
+                                                     session.getClipFileLength(clip), snap));
         break;
     }
     }

@@ -529,3 +529,82 @@ TEST_CASE("An export at another rate converts from the original files", "[contro
     CHECK(reader->bitsPerSample == 16);
     CHECK(reader->lengthInSamples == 11025);
 }
+
+TEST_CASE("A stretched clip plays its stretched copy, in playback and in exports",
+          "[controller][session][stretch]")
+{
+    TemporaryDirectory directory;
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.setStretchFolder(directory.file("Stretched"));
+    // Four seconds: two bars of 4/4 at 120.
+    const auto file = directory.file("a.wav");
+    juce::AudioBuffer<float> tone(2, 4 * 48000);
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < tone.getNumSamples(); ++i)
+            tone.setSample(channel, i,
+                           0.25f * static_cast<float>(std::sin(juce::MathConstants<double>::twoPi * 440.0 * i / sampleRate)));
+    REQUIRE(daw::test::writeAudioFile(file, AudioFileType::wav, tone, sampleRate, 32, true));
+    const auto id = session.importAudio({file}, 0).front();
+    REQUIRE(session.waitForLoads(waitMs));
+    session.update();
+    const auto clip = [&session] { return session.getProject().getTrack(0).getClip(0); };
+    session.setClipFades(id, ticksPerSecond, ticksPerSecond / 2);
+    session.setClipBounds(id, {ticksPerSecond, ticksPerSecond, 2 * ticksPerSecond});
+
+    REQUIRE(session.setClipStretch(id, 1.5));
+    CHECK(clip().getPosition() == ticksPerSecond);
+    CHECK(clip().getOffset() == ticksPerSecond * 3 / 2);
+    CHECK(clip().getBounds().length == 3 * ticksPerSecond);
+    CHECK(clip().getFadeIn() == ticksPerSecond * 3 / 2);
+    CHECK_FALSE(session.setClipStretch(id, 1.5));
+
+    // The copy is made on a worker thread and then loaded.
+    for (int i = 0; i < 2000 && (session.isStretching() || session.getPlayedFile(clip()) == juce::File()); ++i)
+        juce::Thread::sleep(5);
+    session.update();
+    REQUIRE(session.waitForLoads(waitMs));
+    session.update();
+    const auto played = session.getPlayedFile(clip());
+    REQUIRE(played.existsAsFile());
+    CHECK(played != file);
+    CHECK(session.getClipFileLength(clip()) == 6 * ticksPerSecond);
+
+    // One undo step, back and forth.
+    session.undo();
+    CHECK(clip().getStretch() == 1.0);
+    CHECK(clip().getBounds().length == 2 * ticksPerSecond);
+    CHECK(session.getPlayedFile(clip()) == file);
+    session.redo();
+    CHECK(clip().getStretch() == 1.5);
+
+    // An export renders what is missing itself, and sounds where the clip is.
+    session.setStretchFolder(directory.file("Elsewhere"));
+    ExportSettings settings;
+    settings.file = directory.file("out.wav");
+    settings.sampleRate = sampleRate;
+    settings.bitsPerSample = 32;
+    settings.includeTail = false;
+    ExportJob job(session, settings);
+    const auto result = job.run({});
+    REQUIRE(result.result.wasOk());
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(settings.file));
+    REQUIRE(reader != nullptr);
+    CHECK(reader->lengthInSamples == 4 * 48000);
+    juce::AudioBuffer<float> audio(2, static_cast<int>(reader->lengthInSamples));
+    REQUIRE(reader->read(&audio, 0, audio.getNumSamples(), 0, true, true));
+    CHECK(audio.getRMSLevel(0, 0, 47000) == 0.0f);
+    CHECK(audio.getRMSLevel(0, 3 * 48000, 12000) > 0.15f);
+
+    // Fit to tempo: 4 s are two bars at 120, or one at 60, which is out of range.
+    session.setTempo(100.0);
+    const auto fit = session.findTempoFit(id);
+    REQUIRE(fit.has_value());
+    CHECK(fit->bars == 2);
+    CHECK(fit->fileTempo == 120.0);
+    CHECK(fit->stretch == 1.2);
+    CHECK(session.fitClipToTempo(id));
+    CHECK(clip().getStretch() == 1.2);
+}

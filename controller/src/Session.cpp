@@ -104,6 +104,13 @@ void Session::update()
         latencyResult = std::move(result);
 
     sources.collectFinishedLoads();
+    if (stretches->takeFinished() > 0)
+    {
+        if (const auto problem = stretches->takeProblem(); problem.isNotEmpty())
+            editProblem = problem;
+        arrangementOutOfDate = true; // which also loads the new copies
+        ++revision;
+    }
     {
         std::unique_ptr<engine::AuditionClip> clip;
         {
@@ -1259,6 +1266,78 @@ std::vector<model::ObjectId> Session::splitClips(const std::vector<model::Object
     return rest;
 }
 
+bool Session::setClipStretch(model::ObjectId clipId, double stretch)
+{
+    const auto location = project.findClip(clipId);
+    if (!location || !std::isfinite(stretch))
+        return false;
+    auto track = project.getTrack(location->trackIndex);
+    auto clip = track.getClip(location->clipIndex);
+    stretch = std::clamp(stretch, model::Clip::minimumStretch, model::Clip::maximumStretch);
+    const double before = clip.getStretch();
+    // A clip whose length is not known yet is one still loading from an old project.
+    if (clip.isMidi() || !clip.getLength() || std::abs(stretch - before) < 1e-9
+        || !startEdit("Stretch Clip", {model::EditScope::track(track.getId())}))
+        return false;
+
+    const auto scaled = [factor = stretch / before](model::Ticks ticks) {
+        return static_cast<model::Ticks>(std::llround(static_cast<double>(ticks) * factor));
+    };
+    auto bounds = clip.getBounds();
+    bounds.offset = scaled(bounds.offset);
+    bounds.length = scaled(*bounds.length);
+    const auto fadeIn = clip.getFadeIn();
+    const auto fadeOut = clip.getFadeOut();
+    auto takes = clip.getTakes();
+
+    clip.setStretch(stretch, &undoManager);
+    clip.setBounds(bounds, &undoManager);
+    if (fadeIn > 0)
+        clip.setFadeIn(scaled(fadeIn), &undoManager);
+    if (fadeOut > 0)
+        clip.setFadeOut(scaled(fadeOut), &undoManager);
+    if (takes)
+    {
+        for (auto& start : takes->starts)
+            start = scaled(start);
+        clip.setTakes(*takes, &undoManager);
+    }
+    return true;
+}
+
+std::optional<TempoFit> Session::findTempoFit(model::ObjectId clipId) const
+{
+    const auto location = project.findClip(clipId);
+    if (!location)
+        return std::nullopt;
+    const auto clip = project.getTrack(location->trackIndex).getClip(location->clipIndex);
+    if (clip.isMidi())
+        return std::nullopt;
+
+    // The file's own length, from its header: the pool may hold only a stretched copy.
+    juce::AudioFormatManager formats;
+    engine::io::registerStreamableFormats(formats);
+    const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(clip.getAudioFile()));
+    if (reader == nullptr || reader->sampleRate <= 0.0)
+        return std::nullopt;
+
+    const auto tempoMap = project.getTempoMap();
+    const auto signature = tempoMap.getTimeSignature();
+    return fitToTempo(static_cast<double>(reader->lengthInSamples) / reader->sampleRate,
+                      tempoMap.getTempo(), 4.0 * signature.numerator / signature.denominator);
+}
+
+bool Session::fitClipToTempo(model::ObjectId clipId)
+{
+    const auto fit = findTempoFit(clipId);
+    return fit && setClipStretch(clipId, fit->stretch);
+}
+
+std::optional<model::Ticks> Session::getClipFileLength(const model::Clip& clip) const
+{
+    return getFileLength(getPlayedFile(clip));
+}
+
 bool Session::setClipTake(model::ObjectId clipId, int take)
 {
     const auto location = project.findClip(clipId);
@@ -1352,8 +1431,6 @@ std::vector<model::ObjectId> Session::pasteClips(model::Ticks position,
         }
         auto track = project.getTrack(project.indexOfTrack(target));
         const model::Clip source{copy.state};
-        if (!copy.midi)
-            sources.request(source.getAudioFile());
         pasted.push_back(
             track.addCopyOf(source, position + copy.offsetFromFirst, &undoManager).getId());
     }
@@ -1981,6 +2058,17 @@ engine::TransportState Session::getTransportState() const
     return engine.getTransportState();
 }
 
+void Session::setStretchFolder(const juce::File& folder)
+{
+    stretches = std::make_unique<StretchCache>(folder);
+    arrangementOutOfDate = true;
+}
+
+juce::File Session::getPlayedFile(const model::Clip& clip) const
+{
+    return stretches->get(clip.getAudioFile(), clip.getStretch());
+}
+
 // Internals --------------------------------------------------------------------------
 
 void Session::requestAllSources()
@@ -1990,7 +2078,8 @@ void Session::requestAllSources()
         const auto track = project.getTrack(t);
         for (int c = 0; c < track.getNumClips(); ++c)
             if (const auto clip = track.getClip(c); !clip.isMidi())
-                sources.request(clip.getAudioFile());
+                if (const auto file = getPlayedFile(clip); file != juce::File())
+                    sources.request(file);
     }
 }
 
@@ -2029,6 +2118,7 @@ void Session::resolveLengths(const juce::File& file)
 void Session::rebuildArrangement()
 {
     arrangementOutOfDate = false;
+    requestAllSources(); // cheap for what is loaded; a changed stretch plays another file
 
     const auto lookup = [this](const juce::File& file) {
         const auto* source = sources.find(file);
@@ -2054,7 +2144,8 @@ void Session::rebuildArrangement()
                                                 if (pass.owner == owner && pass.target == target)
                                                     return pass.samples.back().value;
                                             return std::nullopt;
-                                        });
+                                        },
+                                        [this](const model::Clip& clip) { return getPlayedFile(clip); });
     effectInstances.forgetUnused();
     freshEffects = false;
 

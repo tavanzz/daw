@@ -2806,9 +2806,9 @@ MIDI (its notes already follow the grid when edited), stretching in the samplers
 - [x] 1. The library in the build, licences; an offline stretch of a file (exact length,
       deterministic, first sample in place)
 - [x] 2. Model: a clip's stretch, project format 10, network protocol 5
-- [ ] 3. Controller: the cache of stretched files, rendered on a worker thread; the
+- [x] 3. Controller: the cache of stretched files, rendered on a worker thread; the
       arrangement, waveforms and export use them
-- [ ] 4. Session: stretching (offset, length, fades and takes scaled), fit to tempo
+- [x] 4. Session: stretching (offset, length, fades and takes scaled), fit to tempo
 - [ ] 5. Desktop UI: drag to stretch, the clip menu, clips being rendered
 - [ ] 6. UI tests, documents, listening tests, version 0.15.0
 
@@ -2826,7 +2826,7 @@ Phase 15 decisions:
   cache is never part of a project nor sent in co-op: each copy renders its own.
 - Until a render is ready the clip is silent and says so; an export renders what it needs
   first.
-- Fit to tempo takes the file as a whole number of bars (1, 2, 4, 8, ... whichever gives a
-  tempo from 70 to 180) and stretches it to the project's tempo. A later tempo change
+- Fit to tempo takes the file as a whole number of bars (1, 2, 4, ... 64: of those giving a
+  tempo from 70 to 180, the nearest to the project's) and stretches it to the project's tempo. A later tempo change
   leaves the clip as it is, as every clip.
 

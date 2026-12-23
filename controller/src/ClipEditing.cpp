@@ -65,4 +65,34 @@ model::ClipBounds trimmedEnd(const model::ClipBounds& original, model::Ticks new
                                                           end - original.position)};
 }
 
+double stretchedEnd(const model::ClipBounds& original, double originalStretch, model::Ticks newEnd,
+                    const Snapper& snap) noexcept
+{
+    if (!original.length || *original.length <= 0)
+        return originalStretch;
+    const auto end = std::max(snap(newEnd), original.position + minimumTrimmedLength);
+    const auto factor = static_cast<double>(end - original.position) / static_cast<double>(*original.length);
+    return std::clamp(originalStretch * factor, model::Clip::minimumStretch, model::Clip::maximumStretch);
+}
+
+std::optional<TempoFit> fitToTempo(double fileSeconds, double projectTempo,
+                                   double quartersPerBar) noexcept
+{
+    if (!(fileSeconds > 0.0 && projectTempo > 0.0 && quartersPerBar > 0.0))
+        return std::nullopt;
+
+    std::optional<TempoFit> best;
+    for (int bars = 1; bars <= 64; bars *= 2)
+    {
+        const double tempo = bars * quartersPerBar * 60.0 / fileSeconds;
+        const double stretch = tempo / projectTempo;
+        if (tempo < 70.0 || tempo > 180.0 || stretch < model::Clip::minimumStretch
+            || stretch > model::Clip::maximumStretch)
+            continue;
+        if (!best || std::abs(std::log(stretch)) < std::abs(std::log(best->stretch)))
+            best = TempoFit{bars, tempo, stretch};
+    }
+    return best;
+}
+
 } // namespace daw::controller

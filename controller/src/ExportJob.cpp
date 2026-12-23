@@ -11,6 +11,7 @@ namespace daw::controller
 ExportJob::ExportJob(const Session& session, ExportSettings settingsToUse)
     : projectState(session.getProject().getState().createCopy())
     , settings(std::move(settingsToUse))
+    , stretchFolder(session.getStretchFolder())
 {
     auto exportPlugins = session.makeExportPlugins(settings.sampleRate);
     plugins = std::move(exportPlugins.instances);
@@ -76,12 +77,37 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
     streaming.computePeaks = false;
     engine::io::SourcePool pool(settings.sampleRate, 2, streaming);
 
+    // Stretched clips play copies of their files: those not made yet are made first.
+    StretchCache stretches(stretchFolder);
+    for (int t = 0; t < project.getNumTracks(); ++t)
+    {
+        const auto track = project.getTrack(t);
+        for (int c = 0; c < track.getNumClips(); ++c)
+            if (const auto clip = track.getClip(c); !clip.isMidi() && clip.getAudioFile().existsAsFile())
+            {
+                const auto made = stretches.render(clip.getAudioFile(), clip.getStretch(),
+                                                   [&keepGoing](double) { return !keepGoing || keepGoing(0.0); });
+                if (made.failed())
+                {
+                    engine::io::BounceResult failed;
+                    failed.cancelled = keepGoing && !keepGoing(0.0);
+                    if (!failed.cancelled)
+                        failed.result = made;
+                    return failed;
+                }
+            }
+    }
+    const auto playedFile = [&stretches](const model::Clip& clip) {
+        return stretches.get(clip.getAudioFile(), clip.getStretch());
+    };
+
     for (int t = 0; t < project.getNumTracks(); ++t)
     {
         const auto track = project.getTrack(t);
         for (int c = 0; c < track.getNumClips(); ++c)
             if (const auto clip = track.getClip(c); !clip.isMidi())
-                pool.request(clip.getAudioFile());
+                if (const auto file = playedFile(clip); file != juce::File())
+                    pool.request(file);
     }
 
     while (!pool.waitForLoads(50))
@@ -139,7 +165,8 @@ engine::io::BounceResult ExportJob::run(const std::function<bool(double)>& keepG
             if (instance != nullptr)
                 instance->restart();
         return buildArrangement(project, settings.sampleRate, lookup, {}, effects, {},
-                                [&samples](const juce::File& file) { return samples.find(file); });
+                                [&samples](const juce::File& file) { return samples.find(file); }, {},
+                                playedFile);
     };
     auto arrangement = build();
 

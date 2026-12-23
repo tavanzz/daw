@@ -12,6 +12,7 @@
 #include "daw/controller/RecordingController.h"
 #include "daw/controller/RecordingJournal.h"
 #include "daw/controller/SampleCache.h"
+#include "daw/controller/StretchCache.h"
 #include "daw/model/PresetFile.h"
 #include "daw/engine/Engine.h"
 #include "daw/engine/io/SourcePool.h"
@@ -226,6 +227,15 @@ public:
     // Presets ----------------------------------------------------------------------------
 
     /** Where presets are kept (empty: nowhere, the UI offers none). */
+    /** Where the stretched copies of files are kept (the app's settings folder). */
+    void setStretchFolder(const juce::File& folder);
+    [[nodiscard]] const juce::File& getStretchFolder() const noexcept { return stretches->getFolder(); }
+    /** The file an audio clip plays: its own, or its stretched copy, which is started if
+        missing (empty meanwhile). */
+    [[nodiscard]] juce::File getPlayedFile(const model::Clip& clip) const;
+    /** Stretched copies are being made. */
+    [[nodiscard]] bool isStretching() const noexcept { return stretches->isRendering(); }
+
     void setPresetsFolder(const juce::File& folder) { presetsFolder = folder; }
     [[nodiscard]] const juce::File& getPresetsFolder() const noexcept { return presetsFolder; }
     /** Views that save or delete a preset say so; those listing them watch the revision. */
@@ -442,6 +452,17 @@ public:
     /** An audio clip's gain and fades (see model::Clip); part of a gesture if one is on. */
     void setClipGain(model::ObjectId clipId, double gain);
     void setClipFades(model::ObjectId clipId, model::Ticks fadeIn, model::Ticks fadeOut);
+
+    /** Plays an audio clip slower or faster at the same pitch, its start staying put: the
+        offset, length, fades and takes are scaled with it, so it plays the same part of
+        the sound. One undo step; false if nothing changed. */
+    bool setClipStretch(model::ObjectId clipId, double stretch);
+    /** The stretch that brings the clip's file to the project's tempo (fitToTempo());
+        nothing for a MIDI clip or a file that cannot be read or fitted. */
+    [[nodiscard]] std::optional<TempoFit> findTempoFit(model::ObjectId clipId) const;
+    bool fitClipToTempo(model::ObjectId clipId);
+    /** The length of what the clip plays: its file, stretched; nothing while it loads. */
+    [[nodiscard]] std::optional<model::Ticks> getClipFileLength(const model::Clip& clip) const;
     /** Crossfades where the audio clips given overlap others of their track in part: the
         one on top fades over the whole overlap. A clip inside another is left as it is.
         One undo step; false if there is nothing to crossfade. */
@@ -724,6 +745,7 @@ private:
     engine::Engine& engine;
     SessionOptions options;
     engine::io::SourcePool sources;
+    std::unique_ptr<StretchCache> stretches = std::make_unique<StretchCache>();
     SampleCache instrumentSamples{fallbackSampleRate};
     juce::File presetsFolder;
     int presetsRevision = 0;

@@ -58,6 +58,7 @@ add_library(daw_controller STATIC
     src/RecordingJournal.cpp
     src/TakeLayout.cpp
     src/SampleCache.cpp
+    src/StretchCache.cpp
     src/Session.cpp
     src/SharedTransport.cpp
     src/TempoBeatGrid.cpp
