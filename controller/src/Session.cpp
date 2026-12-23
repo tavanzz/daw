@@ -1935,6 +1935,15 @@ std::optional<LatencyMeasurement::Result> Session::takeLatencyResult()
 
 void Session::addRecording(const RecordingOutcome& outcome)
 {
+    // Nothing to keep: stopped during the count-in or before the punch in, or the track was
+    // deleted meanwhile.
+    const auto keepsNothing = [this, &outcome](const auto& take)
+    {
+        const auto start = std::max({outcome.keepStart, take.firstPosition, juce::int64{0}});
+        const auto end = std::min(outcome.keepEnd, take.firstPosition + take.length);
+        return end <= start || !findTrack(take.trackId);
+    };
+
     if (collaboration != nullptr && !importingReadyFiles)
     {
         // The takes are hashed (and sent) before the clips refer to them.
@@ -1942,8 +1951,13 @@ void Session::addRecording(const RecordingOutcome& outcome)
         if (outcome.problem.isNotEmpty())
             recordingProblem = outcome.problem;
         for (const auto& take : outcome.takes)
-            if (take.file.existsAsFile())
+        {
+            // A file that is about to go is never offered to the others.
+            if (keepsNothing(take))
+                take.file.deleteFile();
+            else if (take.file.existsAsFile())
                 collaboration->addOwnFile(take.file);
+        }
         waitingRecording = outcome;
         return;
     }
@@ -1961,9 +1975,8 @@ void Session::addRecording(const RecordingOutcome& outcome)
         const auto end = std::min(outcome.keepEnd, take.firstPosition + take.length);
         auto track = findTrack(take.trackId);
 
-        // Nothing to keep (stopped during the count-in, before the punch in, or the
-        // track was deleted meanwhile): the file goes too.
-        if (end <= start || !track)
+        // The file of a take with nothing to keep goes too.
+        if (keepsNothing(take))
         {
             take.file.deleteFile();
             continue;
