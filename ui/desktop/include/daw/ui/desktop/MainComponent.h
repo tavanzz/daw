@@ -221,6 +221,9 @@ private:
     void chooseProjectToSave(std::function<void()> afterSaving = {},
                              const juce::String& title = "Save the project");
     void saveThen(std::function<void()> afterSaving);
+    /** Imports audio, first asking where to save a project that needs a folder for it. */
+    void importAudioFiles(juce::Array<juce::File> files, model::Ticks position,
+                          std::optional<model::ObjectId> ontoTrack);
     void showAudioSettings();
     void toggleRecording();
     void startRecording();

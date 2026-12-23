@@ -345,9 +345,15 @@ public:
     /** Writes the MIDI tracks to a standard MIDI file of type 0 or 1. */
     juce::Result exportMidi(const juce::File& file, int type) const;
 
+    /** Whether importing these needs the project saved first: an MP3 is converted to a
+        WAV in the project's "Audio" folder. */
+    [[nodiscard]] bool needsProjectFolder(const juce::Array<juce::File>& files) const;
+
     /** Adds audio files as clips starting at position: one file onto an existing
         track if ontoTrack is given, otherwise one new track per file (named after
-        it). One undo step. Returns the new clips' ids. */
+        it). One undo step. MP3 files are converted first (see needsProjectFolder()); one
+        that cannot be is left out, with the reason in takeEditProblem(). Returns the new
+        clips' ids. */
     std::vector<model::ObjectId> importAudio(const juce::Array<juce::File>& files,
                                              model::Ticks position,
                                              std::optional<model::ObjectId> ontoTrack = {});
@@ -587,6 +593,9 @@ private:
     [[nodiscard]] static model::EditScope scopeOf(const ChainOwner& owner);
     [[nodiscard]] std::vector<model::EditScope> scopesOfClips(const std::vector<model::ObjectId>& clipIds) const;
     [[nodiscard]] std::vector<model::EditScope> scopesOfEffect(model::ObjectId effectId) const;
+    /** The file a clip can play for this one: itself, or a WAV converted from it into
+        folder. Empty, with editProblem, if it cannot be converted. */
+    juce::File clipFileFor(const juce::File& file, const juce::File& folder);
     void importLater(const juce::Array<juce::File>& files, model::Ticks position,
                      std::optional<model::ObjectId> ontoTrack);
     void loadSampleLater(model::ObjectId effectId, const juce::String& key, const juce::File& file);

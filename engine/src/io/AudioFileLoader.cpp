@@ -1,6 +1,7 @@
 #include "daw/engine/io/AudioFileLoader.h"
 
 #include "daw/engine/dsp/Resampler.h"
+#include "daw/engine/io/AudioFormats.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -29,15 +30,13 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
     if (!file.existsAsFile())
         return failure(std::move(result), quotedName + " does not exist.");
 
-    // Phase 1 plays WAV and AIFF only, even though JUCE could decode more formats.
     juce::AudioFormatManager formats;
-    formats.registerFormat(new juce::WavAudioFormat(), true);
-    formats.registerFormat(new juce::AiffAudioFormat(), false);
+    registerAudioFormats(formats);
 
     const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
 
     if (reader == nullptr)
-        return failure(std::move(result), quotedName + " is not a WAV or AIFF file, or it is damaged.");
+        return failure(std::move(result), quotedName + " is not a WAV, AIFF, FLAC or MP3 file, or it is damaged.");
 
     result.formatName = reader->getFormatName();
     result.sourceSampleRate = reader->sampleRate;

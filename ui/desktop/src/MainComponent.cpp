@@ -26,7 +26,7 @@ namespace daw::ui::desktop
 namespace
 {
 constexpr int refreshRateHz = 60;
-constexpr const char* audioFilePatterns = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.mid;*.midi";
+constexpr const char* audioFilePatterns = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.mp3;*.mid;*.midi";
 } // namespace
 
 MainComponent::MainComponent(controller::Session& sessionToShow,
@@ -56,6 +56,10 @@ MainComponent::MainComponent(controller::Session& sessionToShow,
     addAndMakeVisible(mixerView);
     addChildComponent(pianoRoll);
     arrangeView.onOpenClip = [this](model::ObjectId clipId) { editClip(clipId); };
+    arrangeView.onImportAfterSave = [this](juce::Array<juce::File> files, model::Ticks position,
+                                           std::optional<model::ObjectId> ontoTrack) {
+        importAudioFiles(std::move(files), position, ontoTrack);
+    };
     arrangeView.onProblem = [this](const juce::String& title, const juce::String& message) {
         showError(title, message);
     };
@@ -94,7 +98,19 @@ void MainComponent::openFile(const juce::File& file)
     else if (file.hasFileExtension("mid;midi;smf"))
         session.importMidi(file, arrangeView.getInsertPosition());
     else
-        session.importAudio({file}, arrangeView.getInsertPosition());
+        importAudioFiles({file}, arrangeView.getInsertPosition(), std::nullopt);
+}
+
+void MainComponent::importAudioFiles(juce::Array<juce::File> files, model::Ticks position,
+                                     std::optional<model::ObjectId> ontoTrack)
+{
+    const auto import = [this, files, position, ontoTrack] {
+        session.importAudio(files, position, ontoTrack);
+    };
+    if (session.needsProjectFolder(files))
+        saveThen(import);
+    else
+        import();
 }
 
 void MainComponent::showForReview(const juce::StringArray& what)
@@ -940,7 +956,8 @@ void MainComponent::chooseAudioToImport()
                                                        ", which this version does not keep.");
                                  }
                                  if (!audio.isEmpty())
-                                     session.importAudio(audio, arrangeView.getInsertPosition());
+                                     importAudioFiles(audio, arrangeView.getInsertPosition(),
+                                                      std::nullopt);
                              });
 }
 
@@ -1115,7 +1132,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandId, juce::ApplicationC
         break;
     case importAudio:
         result.setInfo("Import Audio or MIDI...",
-                       "Adds WAV, AIFF or MIDI files on new tracks, at the playhead",
+                       "Adds WAV, AIFF, FLAC, MP3 or MIDI files on new tracks, at the playhead",
                        "File", 0);
         result.addDefaultKeypress('i', command);
         break;

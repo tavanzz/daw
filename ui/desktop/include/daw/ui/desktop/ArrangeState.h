@@ -78,6 +78,10 @@ struct ArrangeState
     /** Opens a MIDI clip in the piano roll (a double-click on it). */
     std::function<void(model::ObjectId clipId)> onOpenClip;
 
+    /** Imports files that need the project saved first (an MP3): the owner asks where. */
+    std::function<void(juce::Array<juce::File>, model::Ticks, std::optional<model::ObjectId>)>
+        onImportAfterSave;
+
     /** Trackpad and wheel: Cmd + vertical zooms around the pointer, horizontal (or
         Shift + vertical) scrolls the timeline. Returns false for plain vertical
         movement, which scrolls the tracks instead. */

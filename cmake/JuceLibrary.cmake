@@ -80,6 +80,7 @@ target_compile_definitions(daw_juce
         JUCE_PLUGINHOST_LV2=$<BOOL:${DAW_HOST_LV2}>
         JUCE_PLUGINHOST_VST=0
         JUCE_PLUGINHOST_ARA=0
+        JUCE_USE_OGGVORBIS=0
     INTERFACE
         $<TARGET_PROPERTY:daw_juce,COMPILE_DEFINITIONS>)
 

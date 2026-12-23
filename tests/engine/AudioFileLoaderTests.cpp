@@ -112,7 +112,7 @@ TEST_CASE("Files that cannot be played are reported, not loaded", "[engine][io]"
         REQUIRE(file.create().wasOk());
         const auto loaded = loadAudioFile(file, 48000.0);
         CHECK_FALSE(loaded.succeeded());
-        CHECK_THAT(loaded.error.toStdString(), ContainsSubstring("not a WAV or AIFF file"));
+        CHECK_THAT(loaded.error.toStdString(), ContainsSubstring("not a WAV, AIFF, FLAC or MP3 file"));
     }
 
     SECTION("text with an audio extension")
@@ -124,13 +124,13 @@ TEST_CASE("Files that cannot be played are reported, not loaded", "[engine][io]"
         CHECK_THAT(loaded.error.toStdString(), ContainsSubstring("\"notes.aiff\""));
     }
 
-    SECTION("supported by JUCE but not by this phase (FLAC)")
+    SECTION("FLAC loads")
     {
         const auto file = directory.file("song.flac");
         REQUIRE(writeAudioFile(file, AudioFileType::flac, makeTestSignal(2, 4800, 48000.0), 48000.0, 16));
         const auto loaded = loadAudioFile(file, 48000.0);
-        CHECK_FALSE(loaded.succeeded());
-        CHECK_THAT(loaded.error.toStdString(), ContainsSubstring("not a WAV or AIFF file"));
+        REQUIRE(loaded.succeeded());
+        CHECK(loaded.audio->samples.getNumSamples() == 4800);
     }
 
     SECTION("valid WAV without any samples")

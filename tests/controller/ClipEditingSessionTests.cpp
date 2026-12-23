@@ -302,3 +302,74 @@ TEST_CASE("A clip wholly under another is heard through its fades, streamed from
     CHECK(heard[36000] == 0.5f);
     CHECK(session.takeDropouts() == 0);
 }
+
+TEST_CASE("A FLAC file plays as its WAV does; an MP3 is converted into the project's folder",
+          "[controller][editing]")
+{
+    TemporaryDirectory directory;
+    juce::AudioBuffer<float> samples(2, 24000);
+    juce::Random random(7);
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < samples.getNumSamples(); ++i)
+            samples.setSample(channel, i, std::round((random.nextFloat() - 0.5f) * 32768.0f)
+                                              / 32768.0f);
+
+    const auto flac = directory.file("noise.flac");
+    {
+        std::unique_ptr<juce::OutputStream> stream = flac.createOutputStream();
+        juce::FlacAudioFormat format;
+        const auto writer = format.createWriterFor(
+            stream, juce::AudioFormatWriterOptions{}
+                        .withSampleRate(sampleRate)
+                        .withNumChannels(2)
+                        .withBitsPerSample(16));
+        REQUIRE(writer != nullptr);
+        REQUIRE(writer->writeFromAudioSampleBuffer(samples, 0, samples.getNumSamples()));
+    }
+
+    {
+        Fixture fixture;
+        fixture.session.importAudio({flac}, 0);
+        REQUIRE(fixture.session.waitForLoads(30000));
+        fixture.session.update();
+        const auto heard = fixture.playFromStart();
+        CHECK(heard[12000] == samples.getSample(0, 12000));
+        CHECK(heard[23000] == samples.getSample(0, 23000));
+    }
+
+    // Ten MPEG-1 Layer III frames of silence (128 kbit/s, 44.1 kHz, stereo).
+    const auto mp3 = directory.file("quiet.mp3");
+    {
+        juce::MemoryBlock frames;
+        juce::MemoryBlock frame(417, true);
+        const unsigned char header[] = {0xff, 0xfb, 0x90, 0x00};
+        frame.copyFrom(header, 0, sizeof(header));
+        for (int i = 0; i < 10; ++i)
+            frames.append(frame.getData(), frame.getSize());
+        REQUIRE(mp3.replaceWithData(frames.getData(), frames.getSize()));
+    }
+
+    Fixture fixture;
+    auto& session = fixture.session;
+    CHECK(session.needsProjectFolder({mp3}));
+    CHECK_FALSE(session.needsProjectFolder({flac}));
+    CHECK(session.importAudio({mp3}, 0).empty());
+    CHECK(session.takeEditProblem().isNotEmpty());
+    CHECK(session.getProject().getNumTracks() == 0);
+
+    REQUIRE(directory.file("song").createDirectory());
+    REQUIRE(session.saveProject(directory.file("song/song.micin")).wasOk());
+    const auto clips = session.importAudio({mp3}, 0);
+    REQUIRE(clips.size() == 1);
+    const auto clip = session.getProject().getTrack(0).getClip(0);
+    CHECK(clip.getAudioFile() == directory.file("song/Audio/quiet.wav"));
+    REQUIRE(session.waitForLoads(30000));
+    CHECK(clip.getAudioFile().existsAsFile());
+
+    // Damaged: nothing is added and nothing left behind.
+    const auto broken = directory.file("broken.mp3");
+    REQUIRE(broken.replaceWithText("not audio"));
+    CHECK(session.importAudio({broken}, 0).empty());
+    CHECK(session.takeEditProblem().contains("broken.mp3"));
+    CHECK_FALSE(directory.file("song/Audio/broken.wav").existsAsFile());
+}

@@ -39,7 +39,7 @@ using ClipState = ThemedLookAndFeel::ClipState;
 
 bool isAudioFile(const juce::String& path)
 {
-    return juce::File(path).hasFileExtension("wav;wave;aif;aiff;aifc");
+    return juce::File(path).hasFileExtension("wav;wave;aif;aiff;aifc;flac;mp3");
 }
 
 bool isMidiFile(const juce::String& path)
@@ -961,7 +961,9 @@ void TrackLanes::filesDropped(const juce::StringArray& files, int x, int y)
         audioFiles.add(juce::File(path));
     }
 
-    if (!audioFiles.isEmpty())
+    if (session.needsProjectFolder(audioFiles) && state.onImportAfterSave)
+        state.onImportAfterSave(audioFiles, position, ontoTrack);
+    else if (!audioFiles.isEmpty())
     {
         const auto clips = session.importAudio(audioFiles, position, ontoTrack);
         state.selection = {clips.begin(), clips.end()};

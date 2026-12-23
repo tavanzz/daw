@@ -1,4 +1,5 @@
 #include "daw/engine/io/DiskStreamer.h"
+#include "daw/engine/io/AudioFormats.h"
 
 #include "daw/engine/dsp/Resampler.h"
 
@@ -17,8 +18,7 @@ constexpr int blockLength = DiskStreamer::blockLength;
 std::unique_ptr<juce::AudioFormatReader> openFormatReader(const juce::File& file)
 {
     juce::AudioFormatManager formats;
-    formats.registerFormat(new juce::WavAudioFormat(), true);
-    formats.registerFormat(new juce::AiffAudioFormat(), false);
+    registerStreamableFormats(formats);
     return std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(file));
 }
 
@@ -223,7 +223,7 @@ std::shared_ptr<StreamingAudioSource> DiskStreamerCore::open(
     const auto reader = settings.openReader(file);
     if (reader == nullptr)
     {
-        error = quotedName + " is not a WAV or AIFF file, or it is damaged.";
+        error = quotedName + " is not a WAV, AIFF or FLAC file, or it is damaged.";
         return nullptr;
     }
 

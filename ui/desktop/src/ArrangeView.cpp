@@ -107,6 +107,11 @@ ArrangeView::ArrangeView(controller::Session& session)
     , trackArea(std::make_unique<TrackArea>(state))
 {
     state.onViewChanged = [this] { viewChanged(); };
+    state.onImportAfterSave = [this](juce::Array<juce::File> files, model::Ticks position,
+                                     std::optional<model::ObjectId> ontoTrack) {
+        if (onImportAfterSave)
+            onImportAfterSave(std::move(files), position, ontoTrack);
+    };
     state.onOpenClip = [this](model::ObjectId clipId) {
         if (onOpenClip)
             onOpenClip(clipId);

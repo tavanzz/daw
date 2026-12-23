@@ -1395,6 +1395,13 @@ Modules with one-way dependencies:
   plan covers. A neutral clip still hides what it covers. `Session::crossfadeClips()`
   (Alt+Cmd+F) sets the fades of clips that overlap in part.
 
+- FLAC and MP3 (Phase 10, `engine/io/AudioFormats`): clips stream WAV, AIFF and FLAC,
+  all exact in length and seeking; samples also load MP3 whole. An imported MP3 is
+  converted (`convertToWav()`, 32-bit float at its rate, on the message thread) into the
+  project's `Audio/` folder, or one's own folder in co-op, so a project never saved is
+  saved first (`Session::needsProjectFolder()`). JUCE's MP3 reader estimates the length of
+  a file without a VBR header and keeps the encoder's leading silence.
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2545,7 +2552,7 @@ reverse, consolidate, loop recording.
 - [x] 5. Clip gain and fades: project format 7, network protocol 2, engine
 - [x] 6. Clip gain and fades in the desktop UI
 - [x] 7. Crossfades between overlapping clips
-- [ ] 8. MP3 and FLAC import
+- [x] 8. MP3 and FLAC import
 - [ ] 9. FLAC export
 - [ ] 10. Stem export
 - [ ] 11. MP3 export

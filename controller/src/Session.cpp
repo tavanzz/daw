@@ -1,5 +1,6 @@
 #include "daw/controller/Session.h"
 
+#include "daw/engine/io/AudioFormats.h"
 #include "daw/controller/ProjectSafety.h"
 
 #include "daw/controller/ArrangementBuilder.h"
@@ -587,10 +588,13 @@ void Session::importLater(const juce::Array<juce::File>& files, model::Ticks pos
     import.ontoTrack = ontoTrack;
     for (const auto& file : files)
     {
-        const auto copy = copyIntoOwnFolder(file);
+        const bool converting = engine::io::needsConversion(file);
+        const auto copy = converting ? clipFileFor(file, collaboration->getOwnFilesFolder())
+                                     : copyIntoOwnFolder(file);
         if (copy == juce::File())
         {
-            editProblem = "\"" + file.getFileName() + "\" could not be copied into the session's folder.";
+            if (!converting)
+                editProblem = "\"" + file.getFileName() + "\" could not be copied into the session's folder.";
             continue;
         }
         collaboration->addOwnFile(copy);
@@ -875,28 +879,66 @@ void Session::setMasterVolume(double gain)
     project.setMasterVolume(gain, &undoManager);
 }
 
+bool Session::needsProjectFolder(const juce::Array<juce::File>& files) const
+{
+    return collaboration == nullptr && projectFile == juce::File()
+           && std::any_of(files.begin(), files.end(),
+                          [](const juce::File& file) { return engine::io::needsConversion(file); });
+}
+
+juce::File Session::clipFileFor(const juce::File& file, const juce::File& folder)
+{
+    if (!engine::io::needsConversion(file))
+        return file;
+    const auto target =
+        folder.getNonexistentChildFile(file.getFileNameWithoutExtension(), ".wav", false);
+    if (const auto result = engine::io::convertToWav(file, target); result.failed())
+    {
+        editProblem = result.getErrorMessage();
+        return {};
+    }
+    return target;
+}
+
 std::vector<model::ObjectId> Session::importAudio(const juce::Array<juce::File>& files,
                                                   model::Ticks position,
                                                   std::optional<model::ObjectId> ontoTrack)
 {
     std::vector<model::ObjectId> clipIds;
-    if (files.isEmpty())
+
+    // Converted before the edit starts, so a failure leaves nothing behind.
+    juce::Array<juce::File> clipFiles;
+    if (collaboration != nullptr && !importingReadyFiles)
+        clipFiles = files; // importLater() converts into the copy's folder
+    else
+    {
+        if (needsProjectFolder(files))
+        {
+            editProblem = "Save the project first: an MP3 is converted into its folder.";
+            return clipIds;
+        }
+        const auto folder = projectFile.getParentDirectory().getChildFile(recordingsFolderName);
+        for (const auto& file : files)
+            if (const auto clipFile = clipFileFor(file, folder); clipFile != juce::File())
+                clipFiles.add(clipFile);
+    }
+    if (clipFiles.isEmpty())
         return clipIds;
 
-    const bool onExistingTrack = files.size() == 1 && ontoTrack &&
+    const bool onExistingTrack = clipFiles.size() == 1 && ontoTrack &&
                                  project.indexOfTrack(*ontoTrack) >= 0 &&
                                  !project.getTrack(project.indexOfTrack(*ontoTrack)).isMidi();
     if (collaboration != nullptr && !importingReadyFiles)
     {
-        // The files go into this participant's folder of the copy first, and in once hashed.
-        importLater(files, position, onExistingTrack ? ontoTrack : std::nullopt);
+        // The clipFiles go into this participant's folder of the copy first, and in once hashed.
+        importLater(clipFiles, position, onExistingTrack ? ontoTrack : std::nullopt);
         return clipIds;
     }
-    if (!startEdit(files.size() == 1 ? "Import Audio File" : "Import Audio Files",
+    if (!startEdit(clipFiles.size() == 1 ? "Import Audio File" : "Import Audio Files",
                    {onExistingTrack ? model::EditScope::track(*ontoTrack) : model::EditScope::project()}))
         return clipIds;
 
-    for (const auto& file : files)
+    for (const auto& file : clipFiles)
     {
         sources.request(file);
 
