@@ -476,6 +476,15 @@ TEST_CASE("A take recorded in co-op reaches everyone once it is hashed", "[contr
     }
     shared.world.settle();
 
+    // This has failed on a release build machine only: say where the take stopped.
+    const auto status = host.session.getEngine().getRecordingStatus();
+    INFO("looped " << looped << ", host clips " << host.session.getProject().getTrack(0).getNumClips()
+                   << ", recording " << host.session.isRecording() << ", engine state "
+                   << static_cast<int>(status.state) << ", captured " << status.samplesCaptured
+                   << ", waiting for files " << host.session.hasEditsWaitingForFiles());
+    INFO("host: " << host.session.takeRecordingProblem() << " / " << host.session.takeEditProblem()
+                  << " / " << host.coop->takeNotices().joinIntoString(" "));
+    INFO("guest: " << guest.coop->takeNotices().joinIntoString(" "));
     REQUIRE(guest.session.getProject().getTrack(0).getNumClips() == 2);
     const auto take = guest.session.getProject().getTrack(0).getClip(1).getAudioFile();
     CHECK(take.isAChildOf(shared.guestFolder.file("Copy/Audio/1")));
