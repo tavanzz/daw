@@ -2809,7 +2809,7 @@ MIDI (its notes already follow the grid when edited), stretching in the samplers
 - [x] 3. Controller: the cache of stretched files, rendered on a worker thread; the
       arrangement, waveforms and export use them
 - [x] 4. Session: stretching (offset, length, fades and takes scaled), fit to tempo
-- [ ] 5. Desktop UI: drag to stretch, the clip menu, clips being rendered
+- [x] 5. Desktop UI: drag to stretch, the clip menu, clips being rendered
 - [ ] 6. UI tests, documents, listening tests, version 0.15.0
 
 Phase 15 decisions:

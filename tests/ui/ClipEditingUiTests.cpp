@@ -206,3 +206,73 @@ TEST_CASE("Groups, outputs and sidechains show in the mixer and editors in every
         writeSnapshot(*editor.getContentComponent(), "sidechain-" + themes.getTheme().id);
     }
 }
+
+TEST_CASE("Alt and a drag of a clip's end stretches it, one undo step, in every theme",
+          "[ui][stretch]")
+{
+    test::TemporaryDirectory directory;
+    const auto file = directory.file("tone.wav");
+    juce::AudioBuffer<float> samples(2, 48000 * 4);
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < samples.getNumSamples(); ++i)
+            samples.setSample(channel, i, 0.5f * std::sin(static_cast<float>(i) * 0.0576f));
+    REQUIRE(test::writeAudioFile(file, test::AudioFileType::wav, samples, 48000.0, 24, false));
+
+    engine::Engine engine;
+    engine.prepare(48000.0, 512);
+    controller::Session session{engine, {engine::io::DiskStreamer::Mode::manual}};
+    session.setSampleRate(48000.0);
+    session.setStretchFolder(directory.file("Stretched"));
+    const auto clips = session.importAudio({file}, 0);
+    REQUIRE(session.waitForLoads(30000));
+
+    ThemeManager themes{{}};
+    juce::AudioDeviceManager devices;
+    juce::ApplicationCommandManager commands;
+    MainComponent view(session, devices, commands, themes);
+    commands.registerAllCommandsForTarget(&view);
+    commands.setFirstCommandTarget(&view);
+    view.setSize(1200, 700);
+
+    auto* lanes = findLanes(view);
+    REQUIRE(lanes != nullptr);
+    auto& state = view.getArrangeViewForTesting().getStateForTesting();
+    session.setSnapEnabled(false);
+
+    const auto clip = [&] { return session.getProject().getTrack(0).getClip(0); };
+    const auto x = [&](model::Ticks ticks) { return static_cast<float>(state.viewport.ticksToX(ticks)); };
+    const float y = static_cast<float>(ui::desktop::ArrangeState::laneHeight) * 0.5f;
+    const auto end = *clip().getEnd();
+
+    const auto withAlt = [&](juce::Point<float> down, juce::Point<float> now, bool dragged) {
+        const auto time = juce::Time::getCurrentTime();
+        return juce::MouseEvent{juce::Desktop::getInstance().getMainMouseSource(), now,
+                                juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier,
+                                0.0f, 0.0f, 0.0f, 0.0f, 0.0f, lanes, lanes, time, down, time, 1, dragged};
+    };
+    const juce::Point<float> from{x(end) - 2.0f, y};
+    const juce::Point<float> to{x(end * 3 / 2) - 2.0f, y};
+    lanes->mouseDown(withAlt(from, from, false));
+    lanes->mouseDrag(withAlt(from, to, true));
+    CHECK(clip().getStretch() == 1.0); // applied on release
+    lanes->mouseUp(withAlt(from, to, true));
+    CHECK(std::abs(clip().getStretch() - 1.5) < 0.02);
+    CHECK(clip().getPosition() == 0);
+    CHECK(std::abs(static_cast<double>(*clip().getEnd()) / static_cast<double>(end) - 1.5) < 0.02);
+
+    for (int i = 0; i < 2000 && session.getPlayedFile(clip()) == juce::File(); ++i)
+        juce::Thread::sleep(5);
+    session.update();
+    REQUIRE(session.waitForLoads(30000));
+    session.update();
+    for (const auto& theme : appearance::ThemeLibrary::builtIn().getThemes())
+    {
+        themes.setTheme(theme.id);
+        lanes->contentChanged();
+        writeSnapshot(view, "clip-stretch-" + juce::String(theme.id));
+    }
+
+    CHECK(session.undo());
+    CHECK(clip().getStretch() == 1.0);
+    CHECK(*clip().getEnd() == end);
+}
