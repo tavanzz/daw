@@ -12,6 +12,7 @@
 #include "daw/ui/desktop/GenericEffectEditor.h"
 #include "daw/ui/desktop/InstrumentViews.h"
 #include "daw/ui/desktop/PluginEditorWindow.h"
+#include "daw/ui/desktop/PresetButton.h"
 #include "daw/ui/desktop/ThemedLookAndFeel.h"
 
 #include <numeric>
@@ -39,7 +40,9 @@ public:
     Content(controller::Session& sessionToEdit, model::ObjectId effect)
         : session(sessionToEdit)
         , effectId(effect)
+        , presets(sessionToEdit, effect)
     {
+        addAndMakeVisible(presets);
         const auto model = session.getEffect(effectId);
         type = model ? model->getType() : juce::String();
         if (auto described = engine::fx::createBuiltInEffect(type))
@@ -148,6 +151,8 @@ public:
         auto header = area.removeFromTop(26);
         bypass.setBounds(header.removeFromRight(70));
         header.removeFromRight(6);
+        presets.setBounds(header.removeFromRight(80));
+        header.removeFromRight(6);
         reactivate.setBounds(header.removeFromRight(90));
         title.setBounds(header.removeFromLeft(220));
         warning.setBounds(header);
@@ -215,6 +220,7 @@ private:
 
     controller::Session& session;
     const model::ObjectId effectId;
+    PresetButton presets;
     juce::String type;
     engine::fx::EffectDescription description;
     juce::Label title;

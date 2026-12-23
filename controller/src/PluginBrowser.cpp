@@ -1,5 +1,7 @@
 #include "daw/controller/PluginBrowser.h"
 
+#include "daw/controller/Presets.h"
+
 #include "daw/controller/Session.h"
 #include "daw/engine/fx/BuiltInEffects.h"
 
@@ -177,8 +179,15 @@ model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const 
 
     case BrowserTarget::Kind::track:
         if (item.isInstrument)
-            return isMidiTrack(target.owner.id) ? step([&] { return setInstrument(target.owner.id); })
-                                                : onNewTrack();
+        {
+            if (!isMidiTrack(target.owner.id))
+                return onNewTrack();
+            const int index = session.getProject().indexOfTrack(target.owner.id);
+            if (const auto current = session.getProject().getTrack(index).getInstrument();
+                preset != nullptr && current && session.applyPreset(current->getId(), *preset).wasOk())
+                return current->getId();
+            return step([&] { return setInstrument(target.owner.id); });
+        }
         return step([&] { return addEffect(ChainOwner::track(target.owner.id), -1); });
 
     case BrowserTarget::Kind::chain:
@@ -202,6 +211,24 @@ std::optional<BrowserItem> browserItemFor(const PluginCatalogue& catalogue, cons
             return item;
     }
     return std::nullopt;
+}
+
+std::optional<DraggedItem> draggedItemFor(const PluginCatalogue& catalogue, const juce::String& dragDescription)
+{
+    if (!dragDescription.startsWith("preset:"))
+    {
+        if (auto item = browserItemFor(catalogue, dragDescription))
+            return DraggedItem{std::move(*item), std::nullopt};
+        return std::nullopt;
+    }
+    const juce::File file(dragDescription.fromFirstOccurrenceOf("preset:", false, false));
+    model::EffectSettings preset;
+    if (loadPreset(file, preset).failed())
+        return std::nullopt;
+    auto item = browserItemFor(catalogue, preset);
+    if (!item)
+        return std::nullopt;
+    return DraggedItem{std::move(*item), std::move(preset)};
 }
 
 } // namespace daw::controller

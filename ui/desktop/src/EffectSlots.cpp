@@ -410,7 +410,7 @@ int EffectSlots::chainIndexAt(int y) const noexcept
 
 bool EffectSlots::isInterestedInDragSource(const SourceDetails& details)
 {
-    return controller::browserItemFor(catalogueOrNone(session), details.description.toString()).has_value();
+    return controller::draggedItemFor(catalogueOrNone(session), details.description.toString()).has_value();
 }
 
 void EffectSlots::itemDragMove(const SourceDetails& details)
@@ -435,11 +435,13 @@ void EffectSlots::itemDropped(const SourceDetails& details)
 {
     dropRow = -1;
     repaint();
-    const auto item = controller::browserItemFor(catalogueOrNone(session), details.description.toString());
-    if (!item)
+    const auto dragged = controller::draggedItemFor(catalogueOrNone(session), details.description.toString());
+    if (!dragged)
         return;
     const auto id = controller::addFromBrowser(
-        session, *item, {controller::BrowserTarget::Kind::chain, owner, chainIndexAt(details.localPosition.y)});
+        session, dragged->item,
+        {controller::BrowserTarget::Kind::chain, owner, chainIndexAt(details.localPosition.y)},
+        dragged->preset ? &*dragged->preset : nullptr);
     if (id == 0)
         reportProblem();
     else if (onOpen)

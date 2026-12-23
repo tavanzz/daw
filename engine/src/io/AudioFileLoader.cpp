@@ -20,7 +20,8 @@ LoadedAudioFile failure(LoadedAudioFile result, const juce::String& message)
 
 } // namespace
 
-LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
+LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate,
+                              double maximumSeconds)
 {
     jassert(targetSampleRate > 0.0);
 
@@ -48,7 +49,9 @@ LoadedAudioFile loadAudioFile(const juce::File& file, double targetSampleRate)
 
     // JUCE reports a WAV whose data chunk was cut short (an interrupted download, say)
     // as having no samples at all.
-    const auto length = lengthToRead(file, *reader);
+    auto length = lengthToRead(file, *reader);
+    if (maximumSeconds > 0.0)
+        length = std::min(length, static_cast<juce::int64>(maximumSeconds * reader->sampleRate));
     if (length <= 0)
         return failure(std::move(result), quotedName + " contains no audio, or is incomplete.");
 

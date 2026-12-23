@@ -110,6 +110,13 @@ public:
     [[nodiscard]] juce::var getPluginWindows() const;
     void setPluginWindows(const juce::var& json);
 
+    /** The sample browser's folders and favourites, and whether and how loud it previews
+        (both JSON; keys added in version 1, which older versions keep). */
+    [[nodiscard]] juce::String getSampleLibrary() const;
+    void setSampleLibrary(const juce::String& json);
+    [[nodiscard]] juce::String getSamplePreview() const;
+    void setSamplePreview(const juce::String& json);
+
     [[nodiscard]] juce::File getLastProject() const;
     void setLastProject(const juce::File& project);
 

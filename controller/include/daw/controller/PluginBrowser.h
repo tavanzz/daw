@@ -43,6 +43,18 @@ struct BrowserItem
 [[nodiscard]] std::optional<BrowserItem> browserItemFor(const PluginCatalogue& catalogue,
                                                         const juce::String& dragDescription);
 
+/** What a drag from the browser carries: an item, and the preset to load into it. */
+struct DraggedItem
+{
+    BrowserItem item;
+    std::optional<model::EffectSettings> preset;
+};
+
+/** The item a drag description names ("builtin:...", "plugin:..." or "preset:<file>");
+    nothing if it names none. */
+[[nodiscard]] std::optional<DraggedItem> draggedItemFor(const PluginCatalogue& catalogue,
+                                                        const juce::String& dragDescription);
+
 /** Where a browser item is dropped (or double-clicked to). */
 struct BrowserTarget
 {

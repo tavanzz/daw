@@ -1436,6 +1436,14 @@ Modules with one-way dependencies:
   `controller::installFactoryPresets()` writes them into the user's presets folder once per
   version of the content (bump its marker when they change).
 
+- Browser pages (Phase 11): the panel left of the tracks (B) has Plugins
+  (`PluginBrowserPanel`), Samples (`SampleBrowserPanel`: the library, preview on a click,
+  `Session::audition()`) and Presets (`PresetBrowserPanel`). Drags are described
+  "sample:<path>" (the arrange view hands them to the lanes' file drop; the sampler and the
+  drum pads take them too) and "preset:<path>" (`controller::draggedItemFor()`, then
+  `addFromBrowser()`: an instrument preset on a track already playing that instrument loads
+  in place). Effect and plugin editors have a Presets button (`PresetButton`).
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2627,7 +2635,7 @@ format or protocol change. Out of scope: tempo and key detection, stretching loo
 - [x] 2. Audition in the engine
 - [x] 3. Presets: files, saving and loading as one undo step, plugins' state
 - [x] 4. Factory kit and presets
-- [ ] 5. Desktop UI: browser pages, drag and drop, preset menus
+- [x] 5. Desktop UI: browser pages, drag and drop, preset menus
 - [ ] 6. UI tests in every theme, documents, listening tests, version 0.11.0
 
 Phase 11 decisions:

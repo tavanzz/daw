@@ -22,6 +22,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -223,6 +224,10 @@ public:
 
     // Presets ----------------------------------------------------------------------------
 
+    /** Where presets are kept (empty: nowhere, the UI offers none). */
+    void setPresetsFolder(const juce::File& folder) { presetsFolder = folder; }
+    [[nodiscard]] const juce::File& getPresetsFolder() const noexcept { return presetsFolder; }
+
     /** What a preset of the effect or instrument would hold now; nothing if there is no
         such effect, or it is a plugin that is not loaded. */
     [[nodiscard]] std::optional<model::EffectSettings> getEffectSettings(model::ObjectId effectId) const;
@@ -231,6 +236,13 @@ public:
         as one undo step. Fails, changing nothing, for a preset of something else, while
         recording (the latency could change) or in another's lock. */
     juce::Result applyPreset(model::ObjectId effectId, const model::EffectSettings& settings);
+
+    /** Plays a file's start (30 s at most) over the output, at the given linear gain, to
+        hear it before using it: read on a worker thread, played at the next update().
+        Not while recording. A new one replaces the one before. */
+    void audition(const juce::File& file, float gain);
+    void stopAudition();
+    static constexpr double auditionSeconds = 30.0;
 
     /** The samples instruments play: loaded (find()), loading or failed (getStatus(),
         getError()). */
@@ -660,6 +672,16 @@ private:
     SessionOptions options;
     engine::io::SourcePool sources;
     SampleCache instrumentSamples{fallbackSampleRate};
+    juce::File presetsFolder;
+    // What a worker read for audition(); shared, since it may outlast the session.
+    struct AuditionLoad
+    {
+        std::mutex lock;
+        int wanted = 0;
+        std::unique_ptr<engine::AuditionClip> ready;
+    };
+    std::shared_ptr<AuditionLoad> auditionLoad = std::make_shared<AuditionLoad>();
+    juce::ThreadPool auditionWorker{1};
     std::unique_ptr<engine::Arrangement> pendingArrangement; // waits for its audio
     std::unique_ptr<engine::Arrangement> playingArrangement; // a copy of the engine's, for the plan
     juce::uint32 pendingSince = 0;

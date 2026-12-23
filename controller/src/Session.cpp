@@ -1,5 +1,7 @@
 #include "daw/controller/Session.h"
 
+#include "daw/engine/io/AudioFileLoader.h"
+
 #include "daw/engine/io/AudioFormats.h"
 #include "daw/controller/ProjectSafety.h"
 
@@ -97,6 +99,16 @@ void Session::update()
         latencyResult = std::move(result);
 
     sources.collectFinishedLoads();
+    {
+        std::unique_ptr<engine::AuditionClip> clip;
+        {
+            const std::lock_guard lock(auditionLoad->lock);
+            clip = std::move(auditionLoad->ready);
+        }
+        if (clip != nullptr)
+            engine.audition(std::move(clip));
+    }
+
     if (instrumentSamples.collectFinished())
     {
         arrangementOutOfDate = true;
@@ -2148,6 +2160,41 @@ void Session::setInstrumentFile(model::ObjectId effectId, const juce::String& ke
         effect->setFile(key, file, &undoManager);
         instrumentSamples.request(file);
     }
+}
+
+void Session::audition(const juce::File& file, float gain)
+{
+    if (isRecording())
+        return;
+    int wanted = 0;
+    {
+        const std::lock_guard lock(auditionLoad->lock);
+        wanted = ++auditionLoad->wanted;
+        auditionLoad->ready.reset();
+    }
+    auditionWorker.removeAllJobs(false, 0); // one that waits is no longer wanted
+    auditionWorker.addJob([load = auditionLoad, file, gain, wanted, rate = sources.getSampleRate()] {
+        auto loaded = engine::io::loadAudioFile(file, rate, auditionSeconds);
+        if (!loaded.succeeded())
+            return;
+        auto clip = std::make_unique<engine::AuditionClip>();
+        clip->audio = std::move(loaded.audio->samples);
+        clip->sampleRate = rate;
+        clip->gain = gain;
+        const std::lock_guard lock(load->lock);
+        if (load->wanted == wanted)
+            load->ready = std::move(clip);
+    });
+}
+
+void Session::stopAudition()
+{
+    {
+        const std::lock_guard lock(auditionLoad->lock);
+        ++auditionLoad->wanted;
+        auditionLoad->ready.reset();
+    }
+    engine.stopAudition();
 }
 
 std::optional<model::EffectSettings> Session::getEffectSettings(model::ObjectId effectId) const
