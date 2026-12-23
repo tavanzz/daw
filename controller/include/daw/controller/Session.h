@@ -11,6 +11,7 @@
 #include "daw/controller/RecordingController.h"
 #include "daw/controller/RecordingJournal.h"
 #include "daw/controller/SampleCache.h"
+#include "daw/model/PresetFile.h"
 #include "daw/engine/Engine.h"
 #include "daw/engine/io/SourcePool.h"
 #include "daw/model/Project.h"
@@ -219,6 +220,17 @@ public:
         "sample", a drum pad's "padN"); an empty file removes it. One undo step. */
     void setInstrumentFile(model::ObjectId effectId, const juce::String& key,
                            const juce::File& file);
+
+    // Presets ----------------------------------------------------------------------------
+
+    /** What a preset of the effect or instrument would hold now; nothing if there is no
+        such effect, or it is a plugin that is not loaded. */
+    [[nodiscard]] std::optional<model::EffectSettings> getEffectSettings(model::ObjectId effectId) const;
+
+    /** Sets the effect or instrument as a preset says, in place (its automation stays),
+        as one undo step. Fails, changing nothing, for a preset of something else, while
+        recording (the latency could change) or in another's lock. */
+    juce::Result applyPreset(model::ObjectId effectId, const model::EffectSettings& settings);
 
     /** The samples instruments play: loaded (find()), loading or failed (getStatus(),
         getError()). */

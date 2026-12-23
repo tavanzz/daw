@@ -3,6 +3,7 @@
 #include "daw/controller/ChainOwner.h"
 #include "daw/controller/PluginCatalogue.h"
 #include "daw/model/Clip.h"
+#include "daw/model/PresetFile.h"
 
 #include <optional>
 #include <vector>
@@ -64,6 +65,12 @@ struct BrowserTarget
     id; 0 if it does not go there (an instrument on a bus or the master, an effect
     into a MIDI track's instrument slot) or the session refused it.
 */
-model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const BrowserTarget& target);
+model::ObjectId addFromBrowser(Session& session, const BrowserItem& item, const BrowserTarget& target,
+                               const model::EffectSettings* preset = nullptr);
+
+/** The item a preset is for: the built-in one of its type, or its plugin if the catalogue
+    has it. */
+[[nodiscard]] std::optional<BrowserItem> browserItemFor(const PluginCatalogue& catalogue,
+                                                        const model::EffectSettings& preset);
 
 } // namespace daw::controller

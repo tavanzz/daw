@@ -1423,6 +1423,14 @@ Modules with one-way dependencies:
   stop fades over 5 ms; clips come back to the message thread to be freed. Never while
   recording or measuring latency, never in exports.
 
+- Presets (Phase 11): `model::EffectSettings` and `toPresetJson()` / `readPreset()`
+  (`.micpreset`, `currentPresetVersion`, an effect written exactly as projects write it,
+  so a change to that is a change to presets too). `controller::savePreset()` keeps them
+  in `<settings>/Presets/<type or format-id>/` with their sample files copied beside them
+  (a kit is a drum sampler preset). `Session::applyPreset()` changes the effect in place
+  (its automation stays) in one undo step: everything the effect has is set, and for a
+  plugin its state is kept first, then set undoably (the listener hands it over).
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2612,7 +2620,7 @@ format or protocol change. Out of scope: tempo and key detection, stretching loo
 - [x] 0. Plan (this list) and draft pull request
 - [x] 1. Sample library: folders, listing on a worker thread, search, favourites
 - [x] 2. Audition in the engine
-- [ ] 3. Presets: files, saving and loading as one undo step, plugins' state
+- [x] 3. Presets: files, saving and loading as one undo step, plugins' state
 - [ ] 4. Factory kit and presets
 - [ ] 5. Desktop UI: browser pages, drag and drop, preset menus
 - [ ] 6. UI tests in every theme, documents, listening tests, version 0.11.0
