@@ -809,7 +809,24 @@ void Session::removeTrack(model::ObjectId trackId)
 {
     if (const int index = project.indexOfTrack(trackId); index >= 0)
     {
-        if (!startEdit("Delete Track", {model::EditScope::project(), model::EditScope::track(trackId)}))
+        std::vector<model::EditScope> scopes{model::EditScope::project(),
+                                             model::EditScope::track(trackId)};
+        // Effects it keys lose their key: their owners are edited too.
+        const auto keyed = [trackId](const model::EffectList& effects) {
+            for (int e = 0; e < effects.getNumEffects(); ++e)
+                if (effects.getEffect(e).getSidechain() == trackId)
+                    return true;
+            return false;
+        };
+        for (int t = 0; t < project.getNumTracks(); ++t)
+            if (t != index && keyed(project.getTrack(t).getEffects()))
+                scopes.push_back(model::EditScope::track(project.getTrack(t).getId()));
+        for (int b = 0; b < project.getNumBuses(); ++b)
+            if (keyed(project.getBus(b).getEffects()))
+                scopes.push_back(model::EditScope::bus(project.getBus(b).getId()));
+        if (keyed(project.getMasterEffects()))
+            scopes.push_back(model::EditScope::master());
+        if (!startEdit("Delete Track", scopes))
             return;
         const auto track = project.getTrack(index);
         keepPluginStates(track.getEffects());
@@ -2357,13 +2374,105 @@ model::ObjectId Session::addBus(const juce::String& name)
     return project.addBus(busName, &undoManager).getId();
 }
 
+model::ObjectId Session::addGroup(const juce::String& name)
+{
+    if (!startEdit("New Group", {model::EditScope::project()}))
+        return 0;
+    int groups = 0;
+    for (int b = 0; b < project.getNumBuses(); ++b)
+        groups += project.getBus(b).isGroup() ? 1 : 0;
+    const auto groupName = name.isNotEmpty() ? name : "Group " + juce::String(groups + 1);
+    return project.addGroup(groupName, &undoManager).getId();
+}
+
+void Session::setBusSoloed(model::ObjectId busId, bool soloed)
+{
+    if (auto bus = findBus(busId); bus && bus->isGroup())
+    {
+        if (!startEdit(soloed ? "Solo" : "Unsolo", {})) // personal
+            return;
+        bus->setSoloed(soloed, &undoManager);
+    }
+}
+
+void Session::setTrackOutput(model::ObjectId trackId, model::ObjectId groupId)
+{
+    auto track = findTrack(trackId);
+    if (!track || track->getOutput() == groupId)
+        return;
+    if (groupId != 0)
+        if (const auto group = findBus(groupId); !group || !group->isGroup())
+            return;
+    if (isRecording())
+    {
+        editProblem = latencyWhileRecordingMessage;
+        return;
+    }
+    if (!startEdit("Set Output", {model::EditScope::track(trackId)}))
+        return;
+    track->setOutput(groupId, &undoManager);
+}
+
+bool Session::canSidechain(model::ObjectId effectId, model::ObjectId keyTrackId) const
+{
+    const auto location = findEffect(effectId);
+    const auto effect = getEffect(effectId);
+    if (!location || !effect || project.indexOfTrack(keyTrackId) < 0)
+        return false;
+    const auto probe = EffectInstances::makeInstance(effect->getType(), sources.getSampleRate(),
+                                                     effectBlockSize, false,
+                                                     effectInstances.getFactory());
+    if (probe == nullptr || !probe->getDescription().takesSidechain)
+        return false;
+    if (location->owner.kind != ChainOwner::Kind::track)
+        return true; // buses and the master key nothing
+
+    // The key must not itself depend, directly or not, on this track.
+    std::vector<model::ObjectId> needed{keyTrackId};
+    for (std::size_t i = 0; i < needed.size(); ++i)
+    {
+        if (needed[i] == location->owner.id)
+            return false;
+        const int index = project.indexOfTrack(needed[i]);
+        if (index < 0)
+            continue;
+        const auto effects = project.getTrack(index).getEffects();
+        for (int e = 0; e < effects.getNumEffects(); ++e)
+        {
+            const auto other = effects.getEffect(e);
+            const auto key = other.getSidechain();
+            if (other.getId() != effectId && key != 0 &&
+                std::find(needed.begin(), needed.end(), key) == needed.end())
+                needed.push_back(key);
+        }
+    }
+    return true;
+}
+
+void Session::setSidechain(model::ObjectId effectId, model::ObjectId keyTrackId)
+{
+    auto effect = getEffect(effectId);
+    if (!effect || effect->getSidechain() == keyTrackId ||
+        (keyTrackId != 0 && !canSidechain(effectId, keyTrackId)))
+        return;
+    if (isRecording())
+    {
+        editProblem = latencyWhileRecordingMessage;
+        return;
+    }
+    if (!startEdit("Sidechain", scopesOfEffect(effectId)))
+        return;
+    effect->setSidechain(keyTrackId, &undoManager);
+}
+
 void Session::removeBus(model::ObjectId busId)
 {
     if (const int index = project.indexOfBus(busId); index >= 0)
     {
         std::vector<model::EditScope> scopes{model::EditScope::project(), model::EditScope::bus(busId)};
         for (int t = 0; t < project.getNumTracks(); ++t)
-            if (project.getTrack(t).indexOfSendTo(busId) >= 0)
+            if (project.getTrack(t).indexOfSendTo(busId) >= 0 ||
+                project.getTrack(t).getOutput() == busId)
                 scopes.push_back(model::EditScope::track(project.getTrack(t).getId()));
         if (!startEdit("Delete Bus", scopes))
             return;
@@ -2420,7 +2529,8 @@ std::shared_ptr<engine::dsp::PeakLevelMeter> Session::getBusMeter(model::ObjectI
 model::ObjectId Session::addSend(model::ObjectId trackId, model::ObjectId busId)
 {
     auto track = findTrack(trackId);
-    if (!track || !findBus(busId))
+    const auto bus = findBus(busId);
+    if (!track || !bus || bus->isGroup())
         return 0;
 
     if (const int existing = track->indexOfSendTo(busId); existing >= 0)

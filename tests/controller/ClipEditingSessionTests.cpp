@@ -692,3 +692,40 @@ TEST_CASE("A sidechain ducks in playback, export and stems, muted keys do not",
     const auto soloed = read(exported("Soloed.wav", false));
     CHECK(soloed.getMagnitude(12000, 4000) < 0.05f);
 }
+
+TEST_CASE("Outputs and sidechains are set with undo, never in a circle", "[controller][sidechain]")
+{
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto kick = session.addTrack();
+    const auto bass = session.addTrack();
+    const auto group = session.addGroup();
+    const auto aux = session.addBus("Room");
+    CHECK(session.getProject().getBus(0).isGroup());
+    CHECK(session.getProject().getBus(0).getName() == "Group 1");
+    CHECK(session.addSend(kick, group) == 0); // sends go to aux buses only
+    session.setTrackOutput(kick, aux);        // and outputs to groups only
+    CHECK(session.getProject().getTrack(0).getOutput() == 0);
+    session.setTrackOutput(kick, group);
+    CHECK(session.getProject().getTrack(0).getOutput() == group);
+
+    const auto first = session.addEffect(daw::controller::ChainOwner::track(bass), "compressor");
+    const auto second = session.addEffect(daw::controller::ChainOwner::track(kick), "compressor");
+    const auto delay = session.addEffect(daw::controller::ChainOwner::track(bass), "delay");
+    CHECK_FALSE(session.canSidechain(delay, kick));
+    CHECK_FALSE(session.canSidechain(first, bass)); // itself
+    session.setSidechain(first, kick);
+    CHECK(session.getProject().getTrack(1).getEffects().getEffect(0).getSidechain() == kick);
+    CHECK_FALSE(session.canSidechain(second, bass)); // a circle
+    session.setSidechain(second, bass);
+    CHECK(session.getProject().getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
+
+    session.removeTrack(kick);
+    CHECK(session.getProject().getTrack(0).getEffects().getEffect(0).getSidechain() == 0);
+    session.undo();
+    CHECK(session.getProject().getTrack(1).getEffects().getEffect(0).getSidechain() == kick);
+    session.removeBus(group);
+    CHECK(session.getProject().getTrack(0).getOutput() == 0);
+    session.undo();
+    CHECK(session.getProject().getTrack(0).getOutput() == group);
+}

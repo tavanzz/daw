@@ -127,12 +127,13 @@ bool containsType(const juce::ValueTree& tree, const juce::Identifier& type)
 }
 
 // Changes nobody may make while someone records: the tempo and the metre (the recording
-// would no longer match its beats) and the structure of effect chains (the latency).
+// would no longer match its beats), and the structure of effect chains, tracks' outputs
+// and sidechains (the latency).
 bool changesWhatRecordingNeeds(const model::ChangeSet& changes)
 {
     static const juce::Identifier tempo("tempo"), numerator("timeSignatureNumerator"),
         denominator("timeSignatureDenominator"), effect("Effect"), effects("Effects"),
-        instrument("Instrument");
+        instrument("Instrument"), output("output"), sidechain("sidechain");
 
     for (const auto& change : changes)
     {
@@ -142,6 +143,8 @@ bool changesWhatRecordingNeeds(const model::ChangeSet& changes)
             if (change.path.empty()
                 && (change.property == tempo || change.property == numerator
                     || change.property == denominator))
+                return true;
+            if (change.property == output || change.property == sidechain)
                 return true;
             break;
         case model::ProjectChange::Kind::insertChild:
