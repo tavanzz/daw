@@ -31,14 +31,18 @@ public:
     [[nodiscard]] const juce::File& getFolder() const noexcept { return folder; }
 
     /** The file to play for source at this stretch: source itself at 1, else its copy. If
-        there is no copy yet, one is started and the result is empty (as for a missing
-        source, or one that could not be stretched). */
+        there is no copy yet, one is started and the result is empty (as for one that could
+        not be stretched: hasFailed()). A missing source is returned as it is, to be
+        reported missing like any file. */
     [[nodiscard]] juce::File get(const juce::File& source, double stretch);
 
     /** As get(), but renders the copy now, on this thread, if there is none. progress
         returning false stops it. */
     [[nodiscard]] juce::Result render(const juce::File& source, double stretch,
                                       const std::function<bool(double)>& progress = {});
+
+    /** The copy of source at this stretch could not be made (not tried again this run). */
+    [[nodiscard]] bool hasFailed(const juce::File& source, double stretch) const;
 
     /** How many copies were finished since the last call. */
     [[nodiscard]] int takeFinished() noexcept { return state->finished.exchange(0); }

@@ -16,7 +16,7 @@ constexpr double maximumStretch = 2.0;
 /** Writes source, made to last stretch times as long at the same pitch, into target: a
     32-bit float WAV at the source's rate, exactly stretchedLength() long, its first sample
     the source's first (Signalsmith Stretch, seeded, so the same input gives the same
-    file). Mono and stereo files. progress is told 0..1 and returning false stops it.
+    file). Of more than two channels, the first two are kept. progress is told 0..1 and returning false stops it.
     On failure nothing is left at target. Not for the audio thread: reads and writes the
     whole file, in pieces. */
 [[nodiscard]] juce::Result stretchFile(const juce::File& source, const juce::File& target,

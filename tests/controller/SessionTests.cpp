@@ -608,3 +608,58 @@ TEST_CASE("A stretched clip plays its stretched copy, in playback and in exports
     CHECK(session.fitClipToTempo(id));
     CHECK(clip().getStretch() == 1.2);
 }
+
+TEST_CASE("A stretched clip scales its takes and splits, and says when it cannot be made",
+          "[controller][session][stretch]")
+{
+    TemporaryDirectory directory;
+    Fixture fixture;
+    auto& session = fixture.session;
+    session.setStretchFolder(directory.file("Stretched"));
+    const auto file = writeConstant(directory, "a.wav", 4 * 48000, 0.25f);
+    const auto id = session.importAudio({file}, 0).front();
+    REQUIRE(session.waitForLoads(waitMs));
+    session.update();
+    const auto clip = [&session](int index) { return session.getProject().getTrack(0).getClip(index); };
+    const auto finish = [&session]
+    {
+        for (int i = 0; i < 2000 && session.isStretching(); ++i)
+            juce::Thread::sleep(5);
+        session.update();
+    };
+
+    session.setClipBounds(id, {0, 0, 2 * ticksPerSecond});
+    clip(0).setTakes({{0, 2 * ticksPerSecond}, 0});
+    REQUIRE(session.setClipStretch(id, 1.5));
+    REQUIRE(session.setClipTake(id, 1));
+    CHECK(clip(0).getOffset() == 3 * ticksPerSecond);
+    REQUIRE(session.setClipTake(id, 0));
+    CHECK(clip(0).getOffset() == 0);
+    finish();
+
+    REQUIRE(session.splitClips({id}, ticksPerSecond).size() == 1);
+    CHECK(clip(0).getStretch() == 1.5);
+    CHECK(clip(1).getStretch() == 1.5);
+    CHECK(session.getPlayedFile(clip(0)) == session.getPlayedFile(clip(1)));
+
+    // A file that cannot be read any more: the copy at a new stretch fails.
+    REQUIRE(file.replaceWithText("not audio"));
+    finish();
+    CHECK(session.getPlayedFile(clip(0)) == juce::File());
+    finish();
+    CHECK(session.hasStretchFailed(clip(0)));
+    CHECK_FALSE(session.takeEditProblem().isEmpty());
+
+    // A file that is gone is missing like any other, and nothing keeps being tried.
+    REQUIRE(file.deleteFile());
+    CHECK(session.getPlayedFile(clip(0)) == file);
+    CHECK_FALSE(session.hasStretchFailed(clip(0)));
+    for (int i = 0; i < 5; ++i)
+        finish();
+    REQUIRE(session.waitForLoads(waitMs));
+    session.update();
+    const auto revision = session.getRevision();
+    for (int i = 0; i < 20; ++i)
+        session.update();
+    CHECK(session.getRevision() == revision);
+}

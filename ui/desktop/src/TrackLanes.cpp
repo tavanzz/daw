@@ -361,7 +361,8 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
     const auto* source = state.session.findSource(state.session.getPlayedFile(clip));
     using Status = engine::io::PooledSource::Status;
     const bool ready = source != nullptr && source->status == Status::ready;
-    const bool failed = source != nullptr && source->status == Status::failed;
+    const bool unstretchable = state.session.hasStretchFailed(clip);
+    const bool failed = unstretchable || (source != nullptr && source->status == Status::failed);
     const bool selected = state.selection.contains(clip.getId());
 
     const auto& look = ThemedLookAndFeel::get(*this);
@@ -389,7 +390,7 @@ void TrackLanes::drawClip(juce::Graphics& g, int trackIndex, const model::Clip& 
             !ready && coming.isNotEmpty())
             name = coming + ": " + name;
         else if (failed)
-            name = "Missing: " + name;
+            name = (unstretchable ? "Cannot stretch: " : "Missing: ") + name;
         else if (!ready && clip.getStretch() != 1.0 && state.session.getPlayedFile(clip) == juce::File())
             name = "Stretching " + name + "...";
         else if (!ready)

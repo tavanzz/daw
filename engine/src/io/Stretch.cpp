@@ -47,14 +47,15 @@ juce::Result stretchFile(const juce::File& source, const juce::File& target, dou
     registerStreamableFormats(formats);
     const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(source));
     if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0
-        || reader->numChannels < 1 || reader->numChannels > 2)
+        || reader->numChannels < 1)
         return juce::Result::fail(quotedName + " could not be read: it may be damaged.");
 
     if (!target.getParentDirectory().createDirectory())
         return juce::Result::fail("The folder for " + quotedName + " could not be made.");
 
     const juce::ScopedNoDenormals noDenormals;
-    const int channels = static_cast<int>(reader->numChannels);
+    // Of a file with more channels, the first two: the ones a track plays.
+    const int channels = std::min(2, static_cast<int>(reader->numChannels));
     signalsmith::stretch::SignalsmithStretch<float> stretcher(seed);
     stretcher.presetDefault(channels, static_cast<float>(reader->sampleRate));
 

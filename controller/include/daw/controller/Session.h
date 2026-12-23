@@ -233,6 +233,11 @@ public:
     /** The file an audio clip plays: its own, or its stretched copy, which is started if
         missing (empty meanwhile). */
     [[nodiscard]] juce::File getPlayedFile(const model::Clip& clip) const;
+    /** The clip's stretched copy could not be made: it stays silent. */
+    [[nodiscard]] bool hasStretchFailed(const model::Clip& clip) const
+    {
+        return stretches->hasFailed(clip.getAudioFile(), clip.getStretch());
+    }
     /** Stretched copies are being made. */
     [[nodiscard]] bool isStretching() const noexcept { return stretches->isRendering(); }
 

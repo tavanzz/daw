@@ -43,10 +43,8 @@ void StretchCache::prune() const
 
 juce::File StretchCache::get(const juce::File& source, double stretch)
 {
-    if (juce::exactlyEqual(stretch, 1.0))
+    if (juce::exactlyEqual(stretch, 1.0) || !source.existsAsFile())
         return source;
-    if (!source.existsAsFile())
-        return {};
 
     const auto target = fileFor(source, stretch);
     const auto path = target.getFullPathName();
@@ -79,6 +77,15 @@ juce::File StretchCache::get(const juce::File& source, double stretch)
         shared->running.fetch_sub(1);
     });
     return {};
+}
+
+bool StretchCache::hasFailed(const juce::File& source, double stretch) const
+{
+    if (juce::exactlyEqual(stretch, 1.0) || !source.existsAsFile())
+        return false;
+    const auto path = fileFor(source, stretch).getFullPathName();
+    const std::scoped_lock lock(state->lock);
+    return state->failed.contains(path);
 }
 
 juce::Result StretchCache::render(const juce::File& source, double stretch,
