@@ -177,7 +177,7 @@ void EqualiserView::set(int index, float value)
     // changed underneath would not be heard.
     const auto& id = reference.getDescription().parameters[static_cast<std::size_t>(index)].id;
     const auto target = model::AutomationTarget::effectParameter(effectId, id);
-    if (session.getAutomatedValue(location->owner, target))
+    if (!session.canMoveControl(location->owner, target))
         return;
     session.setEffectParameter(effectId, id, value);
 }

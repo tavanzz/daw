@@ -79,8 +79,10 @@ public:
         if (automated)
             value = info.fromNormalised(static_cast<float>(*automated));
 
+        const bool movable = session.canMoveControl(
+            location->owner, model::AutomationTarget::effectParameter(effectId, info.id));
         for (auto* control : std::initializer_list<juce::Component*>{&slider, &menu, &toggle})
-            control->setEnabled(!automated);
+            control->setEnabled(movable);
 
         if (!slider.isMouseButtonDown())
             slider.setValue(info.toNormalised(value), juce::dontSendNotification);

@@ -2746,7 +2746,7 @@ a mode per track, trimming curves, control surfaces (MCU), feedback to the contr
 - [x] 2. Session: write mode, passes for mixer controls and effect parameters, their curves
       held back while written
 - [x] 3. Plugin editor gestures write too
-- [ ] 4. Desktop UI: the write switch, controls enabled while writing
+- [x] 4. Desktop UI: the write switch, controls enabled while writing
 - [ ] 5. Engine: controller messages to the message thread, assigned ones kept from tracks
 - [ ] 6. Controller: assignments, learning, pickup
 - [ ] 7. Desktop UI: learn mode, the list of assignments, the user settings

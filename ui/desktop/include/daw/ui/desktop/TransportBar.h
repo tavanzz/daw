@@ -12,7 +12,7 @@ namespace daw::ui::desktop
 {
 
 /** The logo, transport buttons, the playhead in time and in bars, tempo and metre
-    (double-click to edit), snap and grid; record, metronome, count-in and punch.
+    (double-click to edit), snap and grid; record, metronome, count-in, punch and automation writing.
     Everything goes through the Session; how a recording goes is in the StatusBar. */
 class TransportBar final : public juce::Component
 {
@@ -68,6 +68,7 @@ private:
     OptionButton metronomeButton{"Click"};
     OptionButton countInButton{"Count"};
     juce::TextButton punchButton{"Punch"};
+    juce::TextButton writeButton{"Write"};
 
     juce::uint64 shownRevision = 0;
 

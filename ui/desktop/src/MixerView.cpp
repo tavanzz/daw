@@ -194,23 +194,22 @@ public:
         name.setText(stripName, juce::dontSendNotification);
 
         const auto automatedVolume = session.getAutomatedValue(owner, model::AutomationTarget::volume());
-        fader.setEnabled(!automatedVolume.has_value());
-        if (automatedVolume)
-            fader.setValue(engine::dsp::faderFloorDecibels +
-                               (engine::dsp::faderTopDecibels - engine::dsp::faderFloorDecibels) *
-                                   *automatedVolume,
+        fader.setEnabled(session.canMoveControl(owner, model::AutomationTarget::volume()));
+        if (!fader.isMouseButtonDown())
+            fader.setValue(automatedVolume ? engine::dsp::faderFloorDecibels +
+                                                 (engine::dsp::faderTopDecibels -
+                                                  engine::dsp::faderFloorDecibels) *
+                                                     *automatedVolume
+                                           : gainToFaderDb(volume),
                            juce::dontSendNotification);
-        else if (!fader.isMouseButtonDown())
-            fader.setValue(gainToFaderDb(volume), juce::dontSendNotification);
 
         if (owner.kind != controller::ChainOwner::Kind::master)
         {
             const auto automatedPan = session.getAutomatedValue(owner, model::AutomationTarget::pan());
-            pan.setEnabled(!automatedPan.has_value());
-            if (automatedPan)
-                pan.setValue(2.0 * *automatedPan - 1.0, juce::dontSendNotification);
-            else if (!pan.isMouseButtonDown())
-                pan.setValue(panPosition, juce::dontSendNotification);
+            pan.setEnabled(session.canMoveControl(owner, model::AutomationTarget::pan()));
+            if (!pan.isMouseButtonDown())
+                pan.setValue(automatedPan ? 2.0 * *automatedPan - 1.0 : panPosition,
+                             juce::dontSendNotification);
         }
 
         mute.setToggleState(muted, juce::dontSendNotification);

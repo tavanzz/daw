@@ -44,7 +44,8 @@ void SendSlots::refresh(bool projectChanged)
     {
         const auto automated = session.getAutomatedValue(
             controller::ChainOwner::track(trackId), model::AutomationTarget::sendLevel(row.id));
-        row.automated = automated.has_value();
+        row.automated = !session.canMoveControl(controller::ChainOwner::track(trackId),
+                                                model::AutomationTarget::sendLevel(row.id));
         if (automated)
             row.level = engine::dsp::faderGain(static_cast<float>(*automated));
     }
