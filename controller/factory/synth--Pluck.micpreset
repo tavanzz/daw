@@ -1,0 +1,15 @@
+{
+  "presetVersion": 1,
+  "effect": {
+    "type": "synth",
+    "parameters": {
+      "ampDecay": 350,
+      "ampSustain": 0,
+      "ampRelease": 200,
+      "cutoff": 500,
+      "filterEnvelope": 48,
+      "modDecay": 220,
+      "modSustain": 0
+    }
+  }
+}

@@ -24,4 +24,8 @@ namespace daw::controller
 
 [[nodiscard]] juce::Result loadPreset(const juce::File& file, model::EffectSettings& settings);
 
+/** Writes the presets the app comes with (a drum kit of its own synthesis, a few synth
+    sounds) under root, once per version of them: ones the user then deletes stay deleted. */
+void installFactoryPresets(const juce::File& root);
+
 } // namespace daw::controller

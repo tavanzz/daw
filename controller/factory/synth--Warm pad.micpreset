@@ -1,0 +1,14 @@
+{
+  "presetVersion": 1,
+  "effect": {
+    "type": "synth",
+    "parameters": {
+      "ampAttack": 600,
+      "ampRelease": 1500,
+      "cutoff": 1200,
+      "filterEnvelope": 6,
+      "osc2Fine": 12,
+      "resonance": 10
+    }
+  }
+}

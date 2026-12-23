@@ -1,5 +1,7 @@
 #include "daw/controller/Presets.h"
 
+#include "FactoryContent.h"
+
 #include <algorithm>
 
 namespace daw::controller
@@ -64,6 +66,32 @@ juce::Result loadPreset(const juce::File& file, model::EffectSettings& settings)
         return juce::Result::fail("Cannot load " + file.getFileNameWithoutExtension() + ": "
                                   + read.getErrorMessage() + ".");
     return read;
+}
+
+void installFactoryPresets(const juce::File& root)
+{
+    // Bump when the factory content changes.
+    const auto marker = root.getChildFile(".factory-1");
+    if (marker.existsAsFile() || root.createDirectory().failed())
+        return;
+
+    for (int i = 0; i < factory::namedResourceListSize; ++i)
+    {
+        const juce::String name = juce::CharPointer_UTF8(factory::originalFilenames[i]);
+        const auto type = name.upToFirstOccurrenceOf("--", false, false);
+        const auto fileName = name.fromFirstOccurrenceOf("--", false, false);
+        auto folder = root.getChildFile(type);
+        if (fileName.endsWith(".wav"))
+            folder = folder.getChildFile("Factory kit samples");
+        const auto target = folder.getChildFile(fileName);
+        int size = 0;
+        const char* const data = factory::getNamedResource(factory::namedResourceList[i], size);
+        if (target.existsAsFile())
+            continue; // the user's own, or an earlier one they may have changed
+        if (folder.createDirectory().failed() || !target.replaceWithData(data, static_cast<std::size_t>(size)))
+            return; // try again next time
+    }
+    marker.create();
 }
 
 } // namespace daw::controller

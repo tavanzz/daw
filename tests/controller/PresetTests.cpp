@@ -119,3 +119,39 @@ TEST_CASE("A kit keeps its own copy of the samples; newer and broken presets are
     CHECK(daw::model::readPreset("nonsense", folder, loaded).failed());
     CHECK(daw::controller::savePreset(directory.file("Presets"), "  ", loaded).failed());
 }
+
+TEST_CASE("The factory presets install once, load, and their sounds are there",
+          "[controller][presets]")
+{
+    daw::test::TemporaryDirectory directory;
+    const auto root = directory.file("Presets");
+    daw::controller::installFactoryPresets(root);
+
+    daw::model::EffectSettings kit;
+    REQUIRE(daw::controller::loadPreset(root.getChildFile("drums/Factory kit.micpreset"), kit).wasOk());
+    REQUIRE(kit.files.size() == 16);
+    for (const auto& [key, file] : kit.files)
+        CHECK(file.existsAsFile());
+
+    Studio studio;
+    studio.session.addMidiTrack("Keys", "synth");
+    const auto synth = studio.session.getProject().getTrack(0).getInstrument()->getId();
+    const auto presets = daw::controller::listPresets(root.getChildFile("synth"));
+    REQUIRE(presets.size() == 4);
+    for (const auto& file : presets)
+    {
+        daw::model::EffectSettings settings;
+        REQUIRE(daw::controller::loadPreset(file, settings).wasOk());
+        // Every value is one the synth takes as written.
+        REQUIRE(studio.session.applyPreset(synth, settings).wasOk());
+        for (const auto& [id, value] : settings.parameters)
+        {
+            INFO(file.getFileName() << " " << id);
+            CHECK(studio.value(synth, id.toRawUTF8()) == value);
+        }
+    }
+
+    REQUIRE(presets[0].deleteFile());
+    daw::controller::installFactoryPresets(root);
+    CHECK_FALSE(presets[0].existsAsFile());
+}

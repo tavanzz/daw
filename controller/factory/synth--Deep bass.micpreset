@@ -1,0 +1,17 @@
+{
+  "presetVersion": 1,
+  "effect": {
+    "type": "synth",
+    "parameters": {
+      "osc1Octave": 2,
+      "osc2Octave": 2,
+      "osc2Wave": 3,
+      "cutoff": 300,
+      "filterEnvelope": 30,
+      "modDecay": 250,
+      "modSustain": 10,
+      "voiceMode": 1,
+      "ampRelease": 80
+    }
+  }
+}

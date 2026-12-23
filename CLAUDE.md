@@ -1431,6 +1431,11 @@ Modules with one-way dependencies:
   (its automation stays) in one undo step: everything the effect has is set, and for a
   plugin its state is kept first, then set undoably (the listener hands it over).
 
+- Factory presets (Phase 11): `tools/make_factory_content.py` synthesises a drum kit and
+  writes it with a few synth presets into `controller/factory/` (embedded);
+  `controller::installFactoryPresets()` writes them into the user's presets folder once per
+  version of the content (bump its marker when they change).
+
 ## Project file format rules
 
 - Any change to what is written to disk bumps `model::currentFormatVersion`
@@ -2621,7 +2626,7 @@ format or protocol change. Out of scope: tempo and key detection, stretching loo
 - [x] 1. Sample library: folders, listing on a worker thread, search, favourites
 - [x] 2. Audition in the engine
 - [x] 3. Presets: files, saving and loading as one undo step, plugins' state
-- [ ] 4. Factory kit and presets
+- [x] 4. Factory kit and presets
 - [ ] 5. Desktop UI: browser pages, drag and drop, preset menus
 - [ ] 6. UI tests in every theme, documents, listening tests, version 0.11.0
 
