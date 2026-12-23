@@ -525,7 +525,7 @@ bool Session::startEdit(const juce::String& name, const std::vector<model::EditS
 {
     if (collaboration == nullptr)
     {
-        if (!inGesture)
+        if (!inGesture && !continuingStep)
             undoManager.beginNewTransaction(name);
         return true;
     }
@@ -536,7 +536,7 @@ bool Session::startEdit(const juce::String& name, const std::vector<model::EditS
         editProblem = why;
         return false;
     }
-    collaboration->beginTransaction(name, true, inGesture);
+    collaboration->beginTransaction(name, true, inGesture || continuingStep);
     return true;
 }
 
@@ -2766,6 +2766,8 @@ bool Session::canMoveControl(const ChainOwner& owner, const model::AutomationTar
 bool Session::writeControl(const ChainOwner& owner, const model::AutomationTarget& target, double value,
                            bool held)
 {
+    if (!fromHardware)
+        movedControl = MovedControl{owner, target};
     if (!isWritingPossible())
         return false;
     updateWriting();
@@ -2941,6 +2943,70 @@ void Session::writePass(const Pass& pass)
         lane.removePoint(i, &undoManager);
     for (const auto& point : points)
         lane.addPoint(point, &undoManager);
+}
+
+std::optional<double> Session::getControlValue(const ChainOwner& owner,
+                                               const model::AutomationTarget& target) const
+{
+    if (const auto automated = getAutomatedValue(owner, target))
+        return automated;
+    return ownValue(owner, target);
+}
+
+void Session::setControl(const ChainOwner& owner, const model::AutomationTarget& target,
+                         double normalised)
+{
+    if (!ownValue(owner, target) || !canMoveControl(owner, target))
+        return;
+    normalised = std::clamp(normalised, 0.0, 1.0);
+
+    const auto now = juce::Time::getMillisecondCounter();
+    continuingStep = hardwareControl && hardwareControl->owner == owner && hardwareControl->target == target
+                     && now - hardwareTime < 500
+                     && (collaboration != nullptr || undoManager.getUndoDescription() == hardwareUndoName);
+    const juce::ScopedValueSetter<bool> knob(fromHardware, true);
+
+    const auto gain = static_cast<double>(engine::dsp::faderGain(static_cast<float>(normalised)));
+    switch (target.kind)
+    {
+    case model::AutomationTarget::Kind::volume:
+        if (owner.kind == ChainOwner::Kind::track)
+            setTrackVolume(owner.id, gain);
+        else if (owner.kind == ChainOwner::Kind::bus)
+            setBusVolume(owner.id, gain);
+        else
+            setMasterVolume(gain);
+        break;
+    case model::AutomationTarget::Kind::pan:
+        if (owner.kind == ChainOwner::Kind::track)
+            setTrackPan(owner.id, 2.0 * normalised - 1.0);
+        else
+            setBusPan(owner.id, 2.0 * normalised - 1.0);
+        break;
+    case model::AutomationTarget::Kind::sendLevel:
+        setSendLevel(owner.id, target.object, gain);
+        break;
+    case model::AutomationTarget::Kind::effectParameter:
+        if (const auto instance = getEffectInstance(target.object))
+        {
+            const auto& description = instance->getDescription();
+            if (const int index = description.indexOf(target.parameter); index >= 0)
+                setEffectParameter(target.object, target.parameter,
+                                   description.parameters[static_cast<std::size_t>(index)].fromNormalised(
+                                       static_cast<float>(normalised)));
+        }
+        break;
+    }
+
+    continuingStep = false;
+    hardwareControl = MovedControl{owner, target};
+    hardwareTime = now;
+    hardwareUndoName = undoManager.getUndoDescription();
+}
+
+std::optional<Session::MovedControl> Session::takeMovedControl()
+{
+    return std::exchange(movedControl, std::nullopt);
 }
 
 std::optional<model::Track> Session::findTrack(model::ObjectId trackId) const

@@ -372,6 +372,24 @@ public:
     /** Ends every pass and writes it (before what must see the lanes as they will be). */
     void finishWriting();
 
+    // Hardware controllers (MidiControl). ----------------------------------------------------
+    struct MovedControl
+    {
+        ChainOwner owner;
+        model::AutomationTarget target;
+    };
+    /** The value (normalised) a control for the target shows; nothing without one. */
+    [[nodiscard]] std::optional<double> getControlValue(const ChainOwner& owner,
+                                                        const model::AutomationTarget& target) const;
+    /** Moves a control from a knob: an edit, or written, as a move on screen; moves less
+        than half a second apart are one undo step. Nothing if the control is held. */
+    void setControl(const ChainOwner& owner, const model::AutomationTarget& target, double normalised);
+    /** The control last moved on screen since the last call, for learning. */
+    [[nodiscard]] std::optional<MovedControl> takeMovedControl();
+    /** The effect whose editor was used last (0: none). */
+    void setFocusedEffect(model::ObjectId effectId) noexcept { focusedEffect = effectId; }
+    [[nodiscard]] model::ObjectId getFocusedEffect() const noexcept { return focusedEffect; }
+
     /** The value (normalised) target's automation gives at the playhead; nothing if
         its owner's automation is off or it has no points. Controls show it, and
         cannot be moved while it is there. */
@@ -784,6 +802,15 @@ private:
     bool arrangementOutOfDate = true;
     bool unsavedChanges = false;
     bool inGesture = false;
+    bool continuingStep = false; ///< a knob's edits go on in one undo step
+
+    // The knob's last move, and whether a setter is being called for it.
+    std::optional<MovedControl> hardwareControl;
+    juce::uint32 hardwareTime = 0;
+    juce::String hardwareUndoName;
+    bool fromHardware = false;
+    std::optional<MovedControl> movedControl;
+    model::ObjectId focusedEffect = 0;
 
     // One target being written: from the first move until it is let go.
     struct Pass

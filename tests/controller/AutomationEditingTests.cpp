@@ -1,6 +1,7 @@
 #include "daw/controller/ArrangementBuilder.h"
 #include "daw/controller/AutomationEditing.h"
 #include "daw/controller/ExportJob.h"
+#include "daw/controller/MidiControl.h"
 #include "daw/controller/Session.h"
 
 #include "daw/engine/dsp/FaderLaw.h"
@@ -443,4 +444,95 @@ TEST_CASE("While written, the hand is heard; a loop wrap starts a new pass",
     const auto after = session.getAutomation(owner);
     CHECK(after.indexOfLane(AutomationTarget::effectParameter(compressor, "threshold")) >= 0);
     CHECK_FALSE(session.getEffect(compressor)->getParameter("threshold").has_value());
+}
+
+TEST_CASE("MIDI controllers are learnt, pick controls up and make one undo step per move",
+          "[controller][midi][learn]")
+{
+    using daw::controller::MidiControl;
+    using daw::controller::MidiTarget;
+    using daw::controller::TransportAction;
+    Fixture fixture;
+    auto& session = fixture.session;
+    const auto first = session.addTrack("A");
+    session.addTrack("B");
+    MidiControl control(session);
+    int changes = 0;
+    control.onAssignmentsChanged = [&changes] { ++changes; };
+    const auto send = [&control](int number, int value) {
+        return control.handle({0, static_cast<std::uint8_t>(number), static_cast<std::uint8_t>(value)});
+    };
+
+    // Learn: move a control, then the knob. A button the same way.
+    control.setLearning(true);
+    send(7, 10); // nothing chosen yet
+    CHECK(control.getAssignments().empty());
+    session.setTrackVolume(first, 1.0);
+    control.update();
+    REQUIRE(control.getChosen().has_value());
+    CHECK(control.getChosen()->describe() == "Track 1 volume");
+    send(7, 10);
+    control.chooseTransport(TransportAction::play);
+    send(20, 0);
+    send(123, 0); // all notes off is never assigned
+    control.setLearning(false);
+    REQUIRE(control.getAssignments().size() == 2);
+    CHECK(changes == 2);
+    CHECK(control.getAssignedControllers().count() == 2);
+
+    // Pickup: nothing moves until the knob passes the fader (at 0 dB).
+    const auto volume = [&session] { return session.getProject().getTrack(0).getVolume(); };
+    send(7, 20);
+    send(7, 60);
+    CHECK(volume() == 1.0);
+    send(7, 120);
+    CHECK(volume() > 1.0);
+    send(7, 64);
+    CHECK_THAT(volume(), WithinAbs(daw::engine::dsp::faderGain(64.0f / 127.0f), 1e-6));
+    // The moves of one turn are one undo step.
+    session.undo();
+    CHECK(volume() == 1.0);
+    // Undone under it: it has to catch the fader again.
+    send(7, 50);
+    CHECK(volume() == 1.0);
+
+    // Buttons act when they go past the middle.
+    CHECK(send(20, 127) == TransportAction::play);
+    CHECK_FALSE(send(20, 127).has_value());
+    CHECK_FALSE(send(20, 0).has_value());
+    CHECK(send(20, 100) == TransportAction::play);
+
+    // The position in the mixer, in whatever project.
+    control.assign(0, 8, {MidiTarget::Kind::trackPan, 1, {}, {}});
+    send(8, 64);
+    send(8, 127);
+    CHECK(session.getProject().getTrack(1).getPan() == 1.0);
+
+    // A parameter: of the effect of that kind used last.
+    const auto one = session.addEffect(ChainOwner::track(first), "compressor");
+    const auto two = session.addEffect(ChainOwner::track(first), "compressor");
+    session.update();
+    control.assign(0, 9, {MidiTarget::Kind::parameter, 0, "compressor", "threshold"});
+    const auto sweep = [&send] {
+        send(9, 0);
+        send(9, 127);
+        send(9, 32);
+    };
+    sweep();
+    CHECK(session.getEffect(one)->getParameter("threshold").has_value());
+    CHECK_FALSE(session.getEffect(two)->getParameter("threshold").has_value());
+    session.setFocusedEffect(two);
+    sweep();
+    CHECK(session.getEffect(two)->getParameter("threshold").has_value());
+
+    // Kept as JSON; what it cannot read is left out.
+    MidiControl other(session);
+    other.readJson(juce::JSON::parse(juce::JSON::toString(control.toJson())));
+    REQUIRE(other.getAssignments().size() == 4);
+    CHECK(other.getAssignments()[3].target == control.getAssignments()[3].target);
+    other.readJson(juce::JSON::parse(R"([{"target": "fly", "channel": 0, "controller": 1}, 3])"));
+    CHECK(other.getAssignments().empty());
+
+    control.remove(0);
+    CHECK(control.getAssignments().size() == 3);
 }
