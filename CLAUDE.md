@@ -2493,3 +2493,40 @@ Phase 9 decisions (agreed before starting):
   to the copy (version 7 with a migration only if that proves necessary).
 - Accounts and server access are the user's: the Hetzner account and server, making the
   image's package public on GitHub, handing out the server link (`docs/SERVER.md`).
+
+Phase 10 (in progress): work kept safe, clip editing, export. A recovery copy written
+while working and backups of earlier saves; splitting, cutting, copying and pasting
+clips and notes; clip gain, fades and crossfades; MP3 and FLAC import; FLAC, stem and
+MP3 export. Out of scope: track reordering and colours, groups, sidechain, normalise,
+reverse, consolidate, loop recording.
+
+- [x] 0. Plan (this list) and draft pull request
+- [ ] 1. Recovery copy: written every 60 s while there are changes, offered after a crash
+- [ ] 2. Backups of earlier saves in `Backups/`
+- [ ] 3. Split clips at the playhead; a split clip sounds bit for bit as before
+- [ ] 4. Cut, copy and paste clips and notes
+- [ ] 5. Clip gain and fades: project format 7, network protocol 2, engine
+- [ ] 6. Clip gain and fades in the desktop UI
+- [ ] 7. Crossfades between overlapping clips
+- [ ] 8. MP3 and FLAC import
+- [ ] 9. FLAC export
+- [ ] 10. Stem export
+- [ ] 11. MP3 export
+- [ ] 12. UI tests in every theme, documents, listening tests, version 0.10.0
+
+Phase 10 decisions (agreed before starting):
+
+- `phase-10` starts from `phase-9` and merges after it.
+- The recovery copy is a file of its own: the user's project changes only on Save. None
+  while recording (the takes have their journal) nor for co-op copies (they save
+  themselves). Projects never saved have one too.
+- Backups: the last 10.
+- A MIDI note crossing a split is cut at the split.
+- Clip gain: silence to +24 dB.
+- Crossfades: constant power, one shape.
+- MP3 import is converted to WAV in the project's folder (the project is saved first).
+- Stems: a file per track and per bus, without the master's effects, all the same length.
+- MP3 export: 320 kbps by default (128, 192, 256, 320), 44.1 or 48 kHz, written by a
+  separate `lame` program shipped with the app (LGPL: never linked), with its licence
+  and sources.
+- Shortcuts: S split, Cmd+X/C/V.
